@@ -117,7 +117,7 @@ const rateOf = (p, j) => S.rates[p + '|' + j] || 0;
 const amountOf = (mo, p) => p === 'ナガセ' ? mo.naga : mo.shin;
 const kindOf = (mo, p) => p === 'ナガセ' ? mo.nagaK : mo.shinK;
 function stateOf(k) { if (!/予定|記録/.test(k)) return 'done'; if (/記録|確定/.test(k)) return 'rec'; return 'plan'; }
-function monthState(mo) { const a = PLACES().map(p => stateOf(kindOf(mo, p))); return a.every(s => s === 'done') ? 'done' : a.some(s => s !== 'plan') ? 'rec' : 'plan'; }
+function monthState(mo) { const a = PLACES().map(p => placeSt(mo, p)); return a.every(s => s === 'done') ? 'done' : a.some(s => s !== 'plan') ? 'rec' : 'plan'; }
 const STATE = { done: ['check', '実績（明細）', 'ok'], rec: ['pencil', '実績', 'warn'], plan: ['clock', '予定', ''] };
 // 予定シートの列（担任助手・助手・総研・模試）と業務の対応
 function planOf(p, j, per) { const i = /担任/.test(j) ? 0 : /助手/.test(j) ? 1 : /総研/.test(j) ? 2 : /模試/.test(j) ? 3 : -1; const r = S.plan && S.plan[per.end.slice(0, 7)]; return i < 0 || !r ? null : r[i]; }
@@ -177,9 +177,13 @@ const TAP = {
 /* 月の状態：支給済み（明細あり）／支給前（勤務を入れた）／予定 */
 const isAct = mo => monthState(mo) !== 'plan';
 const ST = { done: ['check', '支給済み', 'ok', C.green], rec: ['pencil', '支給前', 'warn', C.orange], plan: ['clock', '予定', '', '#c7c7cc'] };
-const placeSt = (mo, p) => stateOf(kindOf(mo, p));
-const actAmount = mo => PLACES().reduce((a, p) => a + (placeSt(mo, p) !== 'plan' ? amountOf(mo, p) : 0), 0);
-const sumBy = st => S.months.reduce((s, mo) => s + PLACES().reduce((a, p) => a + (placeSt(mo, p) === st ? amountOf(mo, p) : 0), 0), 0);
+// スプシの区分が「記録＋予定」（期間の途中）のときは、入れた勤務だけを実績として数える
+const isMix = (mo, p) => /記録/.test(kindOf(mo, p)) && /予定/.test(kindOf(mo, p));
+const recAmount = (mo, p) => { const r = recorded(p, periodForPay(p, mo.y, mo.m)); return Object.keys(r).reduce((s, j) => s + r[j] * rateOf(p, j), 0); };
+const placeSt = (mo, p) => isMix(mo, p) ? (recAmount(mo, p) > 0 ? 'rec' : 'plan') : stateOf(kindOf(mo, p));
+const placeAct = (mo, p) => placeSt(mo, p) === 'plan' ? 0 : isMix(mo, p) ? recAmount(mo, p) : amountOf(mo, p);
+const actAmount = mo => PLACES().reduce((a, p) => a + placeAct(mo, p), 0);
+const sumBy = st => st === 'plan' ? S.income - sumBy('done') - sumBy('rec') : S.months.reduce((s, mo) => s + PLACES().reduce((a, p) => a + (placeSt(mo, p) === st ? placeAct(mo, p) : 0), 0), 0);
 const workMonth = m => (m + 10) % 12 + 1;                                  // 翌月払いなので、勤務した月は支給月の前の月
 const sortedLines = () => S.lines.map((l, i) => Object.assign({ i }, l)).sort((a, b) => (a.remain < 0) - (b.remain < 0) || Math.abs(a.remain) - Math.abs(b.remain));
 const lineCls = l => (l.remain < 0 ? 'bad' : l.status === '接近' ? 'warn' : 'ok') + ' num';
