@@ -48,10 +48,10 @@ function jobTile(j) {
   return tile('briefcase', pal[h % pal.length]);
 }
 function lineShort(n) {
-  const m = [[/所得税/, '所得税'], [/親|特定親族/, '親の扶養控除'], [/JASSO/, 'JASSO（大学院）'], [/勤労学生/, '勤労学生控除']].find(x => x[0].test(n));
+  const m = [[/所得税/, '所得税'], [/健康保険/, '健康保険の扶養'], [/親|特定親族/, '親の扶養控除'], [/JASSO/, 'JASSO（大学院）'], [/勤労学生/, '勤労学生控除']].find(x => x[0].test(n));
   return m ? m[1] : n;
 }
 function lineTile(n) {
-  const m = [[/所得税/, 'receipt', C.red], [/親|扶養|特定親族/, 'people', C.orange], [/JASSO|奨学/, 'cap', C.indigo], [/勤労学生/, 'idcard', C.green]].find(x => x[0].test(n));
+  const m = [[/所得税/, 'receipt', C.red], [/健康保険/, 'cross', C.teal], [/親|扶養|特定親族/, 'people', C.orange], [/JASSO|奨学/, 'cap', C.indigo], [/勤労学生/, 'idcard', C.green]].find(x => x[0].test(n));
   return m ? tile(m[1], m[2]) : tile('warn', C.gray);
 }
