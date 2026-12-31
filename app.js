@@ -347,12 +347,12 @@ function planTab() {
   h += '<section class="phead sticky" id="plan-head">' + planHead() + '</section>';
   h += '<div class="wgrid">';
   h += prBox('clock', C.orange, '働いた時間', '明細が来るまでの見込みに使う', dueRows().W, 'まだありません');
-  h += '<section class="wg wide box"><span class="wt">' + tile('calendar', C.indigo) + '<span class="ww"><b>これから働く月</b><span class="ws">押すと時間を変えられます</span></span></span>' +
-    '<span class="lg2">' + used.map(q => '<span><i style="background:' + JC(jobName(q)) + '"></i>' + esc(jobName(q)) + '</span>').join('') + '</span><span class="prs">' +
+  h += '<section class="wg wide box"><span class="wt">' + tile('calendar', C.indigo) + '<span class="ww"><b>これから働く月</b><span class="ws">働く月ごと。給料はその翌月に出ます</span></span></span>' +
+    '<span class="lg2">' + used.map(q => '<span><i style="background:' + JC(jobName(q)) + '"></i>' + esc(jobName(q)) + '</span>').join('') + '</span><span class="prs"><span class="pmh"><span>働く月</span><span>時間・支給</span><span>見込み</span></span>' +
     rs.map(r => { const off = isOff(r), sum = hoursOf(r.k);
       return '<button type="button" class="pr pm' + (off ? ' off' : '') + '" data-tap="pmonth:' + r.k + '"><span class="pmm"><b>' + r.m + '月</b>' + (r.m === 1 ? '<small>' + r.y + '</small>' : '') + '</span>' +
         '<span class="pmb"><span class="stk" style="width:' + (sum / mx * 100).toFixed(1) + '%">' + JOBS().filter(q => P[r.k][q] > 0).map(q => '<i style="flex:' + P[r.k][q] + ';background:' + JC(jobName(q)) + '"></i>').join('') + '</span>' +
-        '<small>' + (off ? '休み' : sum + '時間') + '</small></span><span class="pmv num">' + (off ? '' : man1(monthPay(r.k)) + '<small>万円</small>') + '</span><span class="chev"></span></button>'; }).join('') + '</span></section>';
+        '<small>' + (off ? '休み' : sum + '時間') + '・' + (r.m % 12 + 1) + '月支給</small></span><span class="pmv num">' + (off ? '' : man1(monthPay(r.k)) + '<small>万円</small>') + '</span><span class="chev"></span></button>'; }).join('') + '</span></section>';
   const jobs = JOBS().length;
   h += '<button type="button" class="wg wide sm" data-tap="allmonths"><span class="wt">' + tile('calendar', C.gray) + '<span class="ww"><b>すべての月</b><span class="ws">前の月の勤務時間を直す</span></span><span class="chev"></span></span></button>';
   h += '<button type="button" class="wg wide sm" data-tap="rates"><span class="wt">' + tile('tag', C.orange) + '<span class="ww"><b>時給表</b><span class="ws">' + jobs + '業務・時給の追加と変更</span></span><span class="chev"></span></span></button>';
@@ -367,13 +367,13 @@ function planMonthView(k) {
   const m = Number(k.slice(5)), r = { k };
   const body = () => { const shown = shownJobs(k), rest = JOBS().filter(q => shown.indexOf(q) < 0);
     return '<section class="phead" id="pm-head">' + planHead() + '</section>' +
-    '<h3 class="sh">' + m + '月の勤務<button type="button" class="hbtn" id="pm-off">' + (isOff(r) ? '働く' : 'この月は休む') + '</button></h3>' +
+    '<h3 class="sh">' + m + '月に働く時間（' + (m % 12 + 1) + '月支給）<button type="button" class="hbtn" id="pm-off">' + (isOff(r) ? '働く' : 'この月は休む') + '</button></h3>' +
     '<div class="list">' + (shown.map(q => hrsRow(q, P[k][q], 'data-q="' + esc(q) + '"', esc(jobPlace(q)))).join('') || '<div class="cell dim"><span class="lbl">休み</span></div>') + '</div>' +
     (rest.length ? '<h3 class="sh">業務を足す</h3><div class="list">' + rest.map(q => '<button type="button" class="cell" data-add="' + esc(q) + '">' + jobTile(jobName(q)) + '<span class="lbl">' + esc(jobName(q)) + '<small>' + esc(jobPlace(q)) + '</small></span><span class="val tint">' + ic('plus') + '</span></button>').join('') + '</div>' : '') +
     (shown.length ? '<h3 class="sh">この月の時給</h3><div class="list">' + shown.map(q => '<button type="button" class="cell" data-rate="' + esc(q) + '">' + jobTile(jobName(q)) + '<span class="lbl">' + esc(jobName(q)) + '</span><span class="val num">' + yen(rateAt(jobPlace(q), jobName(q), k + '-15')) + '</span><span class="chev"></span></button>').join('') + '</div>' : '') +
     '<p class="foot">閉じたあと「予定を保存」で保存します</p>'; };
   const view = {
-    title: () => m + '月の勤務',
+    title: () => m + '月に働く予定',
     body,
     bind: () => {
       const b = $('s-body'), upd = () => { $('pm-head').innerHTML = planHead(); $('pm-off').textContent = isOff(r) ? '働く' : 'この月は休む'; };

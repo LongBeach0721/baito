@@ -315,3 +315,6 @@ button.cell:active,a.cell:active{background:var(--fill)}
 .pm .pmb small{font-size:12px;color:var(--label2)}
 .pm .pmv{flex:none;font-size:18px;font-weight:800;letter-spacing:-.02em}.pm .pmv small{font-size:12px;font-weight:600;color:var(--label2);margin-left:2px}
 .pm.off .pmm b{color:var(--label2)}.pm.off .stk{background:rgba(120,120,128,.16)}
+.pmh{display:flex;gap:10px;padding:6px 0 4px;border-top:.5px solid var(--sep);font-size:12px;font-weight:600;color:var(--label2)}
+.pmh span:nth-child(1){width:40px;flex:none}.pmh span:nth-child(2){flex:1}.pmh span:nth-child(3){margin-right:22px}
+.pmh+.pr{border-top:0}
