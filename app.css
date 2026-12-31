@@ -212,3 +212,19 @@ button.cell:active,a.cell:active{background:var(--fill)}
 .cell .val .st{display:inline-flex;align-items:center;gap:2px;margin-left:10px;color:var(--label3);font-size:15px}
 .cell .val .st.on{color:var(--label2)}
 .cell .val .st .i{width:15px;height:15px;stroke-width:2.6;color:var(--green)}
+
+/* 数字は押せば直接打てることが見て分かるように、薄い面をつける */
+.hrs input{background:var(--fill);border-radius:8px;padding:6px 8px;width:64px}
+.cell .val .st.need{color:var(--red)}
+.cell .val .st.later{color:var(--label3)}
+.cell .lbl.dimtxt{color:var(--label2)}
+.savebar{position:fixed;left:0;right:0;bottom:calc(49px + var(--bot));z-index:31;display:flex;gap:10px;padding:10px 16px;background:var(--bar);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 -.5px 0 var(--sep)}
+.savebar .btn-primary{flex:1;min-height:46px}
+.btn-ghost{min-height:46px;padding:0 16px;border-radius:12px;background:var(--fill);color:var(--tint);font-size:17px;font-weight:600}
+.field .lbl small{display:block;font-size:12px;color:var(--label2);margin-top:1px;font-weight:400}
+.field .lbl{flex:1 1 auto;max-width:62%}
+
+.sh .hbtn{margin-left:auto;color:var(--tint);font-size:15px;font-weight:400;min-height:32px}
+.hrs input{width:70px;padding:6px 6px}
+.sts{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.cell .val .sts .st{margin-left:0;font-size:13px}

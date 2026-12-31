@@ -161,122 +161,158 @@ function actionSheet(items) {
   box.hidden = false;
   box.querySelectorAll('.cf-btn').forEach(b => b.onclick = () => { box.hidden = true; const x = items[Number(b.dataset.i)]; x && x.run(); });
 }
-const ACT = {
-  more: () => actionSheet([{ label: 'スプレッドシートから読み直す', run: () => load() }, { label: 'スプレッドシートを開く', run: () => window.open(SHEET_URL, '_blank') }].concat(window.BAITO_MOCK ? [] : [{ label: 'ログアウト', danger: true, run: () => signOut() }])),
-  saveplan: () => savePlan()
-};
-const moreBtn = '<button type="button" class="icon-btn" data-act="more" aria-label="そのほかの操作">' + ic('more') + '</button>';
+const ACT = { refresh: () => load(), saveplan: () => savePlan() };
+const refreshBtn = '<button type="button" class="icon-btn txt" data-act="refresh">読み直す</button>';
 const TAP = {
   month: m => openMonth(Number(m)),
   line: i => openSheet(lineView(S.lines[Number(i)])),
   tax: () => openSheet(taxSheet()),
   rates: () => openSheet(ratesView()),
-  months: () => openSheet(planMonthsView())
+  months: () => openSheet(planMonthsView()),
+  allmonths: () => openSheet(allMonthsView()),
+  sheet: () => window.open(SHEET_URL, '_blank'),
+  logout: () => signOut()
 };
 
 /* 月の状態：支給済み（明細あり）／支給前（勤務を入れた）／予定 */
 const isAct = mo => monthState(mo) !== 'plan';
 const ST = { done: ['check', '支給済み', 'ok', C.green], rec: ['pencil', '支給前', 'warn', C.orange], plan: ['clock', '予定', '', '#c7c7cc'] };
 const placeSt = (mo, p) => stateOf(kindOf(mo, p));
-const actAmount = mo => PLACES().reduce((a, p) => a + (placeSt(mo, p) !== 'plan' ? amountOf(mo, p) : 0), 0); // 実績だけの金額
+const actAmount = mo => PLACES().reduce((a, p) => a + (placeSt(mo, p) !== 'plan' ? amountOf(mo, p) : 0), 0);
 const sumBy = st => S.months.reduce((s, mo) => s + PLACES().reduce((a, p) => a + (placeSt(mo, p) === st ? amountOf(mo, p) : 0), 0), 0);
+const workMonth = m => (m + 10) % 12 + 1;                                  // 翌月払いなので、勤務した月は支給月の前の月
 const sortedLines = () => S.lines.map((l, i) => Object.assign({ i }, l)).sort((a, b) => (a.remain < 0) - (b.remain < 0) || Math.abs(a.remain) - Math.abs(b.remain));
 const lineCls = l => (l.remain < 0 ? 'bad' : l.status === '接近' ? 'warn' : 'ok') + ' num';
 const lineState = l => l.remain < 0 ? yen(-l.remain) + ' 超過' : 'あと ' + yen(l.remain);
+const lineBase = l => /合計所得/.test(l.target) ? '所得' : '年収';               // 年収で比べるか、所得で比べるか
+const manYen = v => (Math.round(v / 1000) / 10).toLocaleString('ja-JP') + '万円';
+const hasAnyPay = () => S.pays.length > 0;
+const monthRow = mo => { const st = monthState(mo);
+  return cell({ tap: 'month:' + mo.m, cls: st === 'plan' ? 'dim' : '', label: mo.m + '月支給', sub: '<small class="' + ST[st][2] + '">' + ic(ST[st][0]) + workMonth(mo.m) + '月勤務分・' + ST[st][1] + '</small>', val: st === 'plan' ? '' : yen(actAmount(mo)), vcls: 'strong num' }); };
 
 /* ---------- 今年 ---------- */
 function yearView() {
   const y = (S.months[0] || {}).y, parts = ['done', 'rec', 'plan'].map(k => [k, sumBy(k)]), over = S.lines.filter(l => l.remain < 0).length;
-  let h = head('今年', y + '年');
+  let h = head('今年', y + '年（支給月で数えます）');
   h += '<section class="hero col" aria-label="見込み年収"><span class="k">見込み年収</span><span class="n num">' + yen(S.income) + '</span>' +
     '<span class="stack" aria-hidden="true">' + parts.map(([k, v]) => v ? '<i style="flex:' + v + ';background:' + ST[k][3] + '"></i>' : '').join('') + '</span>' +
     '<span class="legend">' + parts.map(([k, v]) => '<span><i style="background:' + ST[k][3] + '"></i>' + ST[k][1] + ' <b class="num">' + yen(v) + '</b></span>').join('') + '</span></section>';
   h += '<h2 class="sh">ライン<span class="' + (over ? 'bad' : 'ok') + '">' + (over ? over + '本超過' : 'すべて内側') + '</span></h2><div class="list">' +
-    sortedLines().map(l => cell({ tap: 'line:' + l.i, icon: lineTile(l.name), label: esc(lineShort(l.name)), val: yen(l.amount) + (l.remain < 0 ? ic('warn', 'i mark bad') : ''), vcls: 'num' })).join('') + '</div>';
-  h += '<h2 class="sh">支給月</h2><div class="list">' + S.months.map(mo => { const st = monthState(mo);
-    return cell({ tap: 'month:' + mo.m, cls: st === 'plan' ? 'dim' : '', label: mo.m + '月', sub: '<small class="' + ST[st][2] + '">' + ic(ST[st][0]) + ST[st][1] + '</small>', val: st === 'plan' ? '' : yen(actAmount(mo)), vcls: 'strong num' }); }).join('') + '</div>';
+    sortedLines().map(l => cell({ tap: 'line:' + l.i, icon: lineTile(l.name), label: esc(lineShort(l.name)), sub: '<small>' + lineBase(l) + ' ' + manYen(l.amount) + 'まで</small>',
+      val: (l.remain < 0 ? ic('warn', 'i mark bad') : '') + (l.remain < 0 ? manYen(-l.remain).replace('円', '') + '超過' : 'あと' + manYen(l.remain).replace('円', '')), vcls: 'num' })).join('') + '</div>';
+  h += '<h2 class="sh">支給月</h2><div class="list">' + S.months.map(monthRow).join('') + '</div>';
+  const fixed = hasAnyPay();
   h += '<h2 class="sh">税金</h2><div class="list">' +
-    cell({ tap: 'tax', icon: tile('back', S.refund >= 0 ? C.green : C.red), label: S.refund >= 0 ? '確定申告で還付' : '確定申告で納付', val: yen(Math.abs(S.refund)), vcls: 'num' }) +
+    cell({ tap: 'tax', icon: tile(fixed ? (S.refund >= 0 ? 'back' : 'receipt') : 'clock', fixed ? (S.refund >= 0 ? C.green : C.red) : C.gray), label: '確定申告', sub: fixed ? '' : '<small>今は仮の額。明細を入れると確定</small>', val: (S.refund >= 0 ? '戻る ' : '払う ') + yen(Math.abs(S.refund)), vcls: 'num' }) +
     cell({ tap: 'tax', icon: tile('hall', C.brown), label: '住民税（' + (y + 1) + '年度）', val: yen(S.juumin), vcls: 'num' }) +
     cell({ tap: 'tax', icon: tile('cross', C.pink), label: '国民健康保険（' + (y + 1) + '年度）', val: yen(S.kokuho), vcls: 'num' }) + '</div>';
-  return { title: '今年', right: moreBtn, html: h };
+  h += '<div class="list" style="margin-top:32px">' + cell({ tap: 'sheet', icon: tile('table', C.green), label: 'スプレッドシートを開く', nochev: true, val: '' }) + '</div>';
+  if (!window.BAITO_MOCK) h += '<div class="list" style="margin-top:16px"><button type="button" class="cell danger" data-tap="logout">ログアウト</button></div>';
+  return { title: '今年', right: refreshBtn, html: h };
 }
 function lineView(l) {
   const over = l.remain < 0, jobs = []; PLACES().forEach(p => S.opts[p].forEach(j => rateOf(p, j) && jobs.push([p, j, rateOf(p, j)])));
   return {
     title: () => lineShort(l.name),
-    body: () => '<div class="sum">' + lineTile(l.name) + '<span class="lbl">' + esc(l.target) + ' ' + yen(l.amount) + '</span><b class="' + lineCls(l) + '">' + lineState(l) + '</b></div>' +
-      '<h3 class="sh">' + (over ? '減らす時間（1業務だけで減らす場合）' : '働ける時間（1業務だけで働く場合）') + '</h3><div class="list plain">' +
-      jobs.map(([p, j, r]) => cell({ icon: jobTile(j), label: esc(j), sub: '<small>' + esc(p) + '</small>', val: Math.floor(Math.abs(l.remain) / r) + '時間', vcls: 'strong num' })).join('') + '</div>'
+    body: () => '<div class="sum">' + lineTile(l.name) + '<span class="lbl">' + lineBase(l) + ' ' + yen(l.amount) + 'まで</span><b class="' + lineCls(l) + '">' + lineState(l) + '</b></div>' +
+      '<h3 class="sh">' + (over ? '今年あと何時間減らせば内側に戻るか' : '今年あと何時間働けるか') + '</h3><div class="list plain">' +
+      jobs.map(([p, j, r]) => cell({ icon: jobTile(j), label: esc(j), sub: '<small>' + esc(p) + '・' + yen(r) + '/時</small>', val: Math.floor(Math.abs(l.remain) / r) + '時間', vcls: 'strong num' })).join('') + '</div>' +
+      '<p class="foot">その業務の時間だけを増減した場合です</p>'
   };
 }
 function taxSheet() {
-  const y = (S.months[0] || {}).y;
+  const y = (S.months[0] || {}).y, fixed = hasAnyPay();
   return {
     title: () => '税金',
-    body: () => '<div class="list plain" style="margin-top:6px">' + cell({ label: '手取り（年間）', val: yen(S.net), vcls: 'strong num' }) + '</div>' +
+    body: () => (fixed ? '' : '<div class="msg info">' + ic('clock') + '<span>明細がまだ1件もないので、源泉徴収は0円で計算しています。明細を入れると確定申告の額が決まります。</span></div>') +
+      '<div class="list plain" style="margin-top:6px">' + cell({ label: '手取り（年間）', val: yen(S.net), vcls: 'strong num' }) + '</div>' +
       '<h3 class="sh">' + y + '年分の所得税</h3><div class="list plain">' +
       cell({ label: '合計所得', val: yen(S.total), vcls: 'num' }) + cell({ label: '所得税', val: yen(S.tax), vcls: 'num' }) +
       cell({ label: '源泉徴収', val: yen(S.withheld), vcls: 'num' }) +
-      cell({ label: S.refund >= 0 ? '確定申告で還付' : '確定申告で納付', val: yen(Math.abs(S.refund)), vcls: 'strong num ' + (S.refund >= 0 ? 'ok' : 'bad') }) + '</div>' +
+      cell({ label: '確定申告', sub: fixed ? '' : '<small>仮の額</small>', val: (S.refund >= 0 ? '戻る ' : '払う ') + yen(Math.abs(S.refund)), vcls: 'strong num ' + (fixed ? (S.refund >= 0 ? 'ok' : 'bad') : '') }) + '</div>' +
       '<h3 class="sh">' + (y + 1) + '年度</h3><div class="list plain">' + cell({ label: '住民税', val: yen(S.juumin), vcls: 'num' }) + cell({ label: '国民健康保険', sub: '<small>自分で加入した場合</small>', val: yen(S.kokuho), vcls: 'num' }) + '</div>'
   };
+}
+function allMonthsView() {
+  return { title: () => 'すべての月', body: () => '<div class="list" style="margin-top:6px">' + S.months.map(monthRow).join('') + '</div>',
+    bind: () => $('s-body').querySelectorAll('[data-tap^=month]').forEach(el => el.onclick = () => { closeSheet(); setTimeout(() => openMonth(Number(el.dataset.tap.split(':')[1])), 320); }) };
 }
 
 /* ---------- 記録（実績だけ） ---------- */
 function logView() {
   const t = ymd(new Date()), now = new Date(), cm = now.getFullYear() * 12 + now.getMonth() + 1, todo = [], ok = [];
-  const mark = (on, l) => '<span class="st' + (on ? ' on' : '') + '">' + (on ? ic('check') : '') + l + '</span>';
+  const word = (label, s) => '<span class="st ' + s + '">' + (s === 'on' ? ic('check') : '') + label + (s === 'on' ? '' : s === 'need' ? ' 未入力' : ' 支給後') + '</span>';
   S.months.forEach(mo => PLACES().forEach(p => {
     const per = periodForPay(p, mo.y, mo.m); if (per.end > t) return;
     const hasW = placeSt(mo, p) !== 'plan', hasP = S.pays.some(x => x.place === p && x.ym && x.ym[0] === mo.y && x.ym[1] === mo.m), payDue = mo.y * 12 + mo.m <= cm;
-    const row = cell({ tap: 'month:' + mo.m, icon: placeTile(p), label: esc(p), sub: '<small>' + mo.m + '月支給分・' + md(per.start) + '〜' + md(per.end) + '</small>', val: mark(hasW, '勤務') + mark(hasP, '明細') });
-    (!hasW || (payDue && !hasP) ? todo : ok).push(row);
+    const ps = hasP ? 'on' : payDue ? 'need' : 'later';
+    const row = cell({ tap: 'month:' + mo.m, icon: placeTile(p), label: esc(p), sub: '<small>' + mo.m + '月支給・' + md(per.start) + '〜' + md(per.end) + '勤務分</small>', val: '<span class="sts">' + word('勤務', hasW ? 'on' : 'need') + word('明細', ps) + '</span>' });
+    (!hasW || ps === 'need' ? todo : ok).push(row);
   }));
-  let h = head('記録', '');
-  if (todo.length) h += '<h2 class="sh">未入力<span class="bad">' + todo.length + '件</span></h2><div class="list">' + todo.join('') + '</div>';
-  if (ok.length) h += '<h2 class="sh">入力済み</h2><div class="list">' + ok.reverse().join('') + '</div>';
+  let h = head('記録', '働いた時間と給与明細を入れる');
+  if (todo.length) h += '<h2 class="sh">まだ入れていないもの<span class="bad">' + todo.length + '件</span></h2><div class="list">' + todo.join('') + '</div>';
+  if (ok.length) h += '<h2 class="sh">入れたもの</h2><div class="list">' + ok.reverse().join('') + '</div>';
+  h += '<div class="list" style="margin-top:24px">' + cell({ tap: 'allmonths', icon: tile('calendar', C.gray), label: 'すべての月から選ぶ' }) + '</div>';
   return { title: '記録', html: h };
 }
 
 /* ---------- 計画（これからの勤務月だけ） ---------- */
-const PJ = [['進学プラザ', '担任助手'], ['進学プラザ', '助手'], ['ナガセ', '東進総研'], ['ナガセ', '模試運営']]; // 予定シートの列の順
-const ORDER = [2, 3, 0];   // 表示は時給表と同じ順（ナガセ→進学プラザ）。助手の列は使わないので出さない                                                                                // 表示は時給表と同じ順（ナガセ→進学プラザ）
-let P = null, P0 = null;
+const PJ = [['進学プラザ', '担任助手'], ['進学プラザ', '助手'], ['ナガセ', '東進総研'], ['ナガセ', '模試運営']];
+const ORDER = [2, 3, 0];   // 表示は時給表と同じ順（ナガセ→進学プラザ）。助手の列は使わないので出さない
+let P = null, P0 = null, OFF = {};
 const planDirty = () => !!P && JSON.stringify(P) !== JSON.stringify(P0);
 function planRows() { const now = new Date(), cm = now.getFullYear() * 12 + now.getMonth() + 1 + (now.getDate() >= 26 ? 1 : 0); return Object.keys(S.plan).map(k => ({ k, y: +k.slice(0, 4), m: +k.slice(5) })).filter(r => r.y * 12 + r.m >= cm); }
-function baseOf(i) { const c = {}; planRows().forEach(r => { const v = P[r.k][i]; c[v] = (c[v] || 0) + 1; }); return Number(Object.keys(c).sort((a, b) => c[b] - c[a])[0] || 0); }
+function baseOf(i) { const c = {}; planRows().forEach(r => { const v = P[r.k][i]; if (v) c[v] = (c[v] || 0) + 1; }); return Number(Object.keys(c).sort((a, b) => c[b] - c[a])[0] || 0); }
 function planDelta() { let d = 0; Object.keys(P).forEach(k => P[k].forEach((v, i) => { const [p, j] = PJ[i]; d += (v - P0[k][i]) * rateOf(p, j); })); return d; }
 function planHead() {
   const d = planDelta(), near = sortedLines().map(l => Object.assign({}, l, { remain: l.remain - d })).sort((a, b) => (a.remain < 0) - (b.remain < 0) || Math.abs(a.remain) - Math.abs(b.remain))[0];
   return '<span class="k">見込み年収</span><span class="n num">' + yen(S.income + d) + (d ? '<small class="' + (d > 0 ? 'warn' : 'ok') + '">' + (d > 0 ? '+' : '−') + yen(Math.abs(d)).slice(1) + '</small>' : '') + '</span>' +
     (near ? '<span class="s">' + esc(lineShort(near.name)) + ' <b class="' + lineCls(near) + '">' + lineState(near) + '</b></span>' : '');
 }
-function exceptions() { const ex = []; planRows().forEach(r => { const diff = ORDER.filter(i => P[r.k][i] !== baseOf(i)); if (diff.length) ex.push(cell({ tap: 'months', label: r.m + '月勤務分', val: diff.map(i => PJ[i][1] + ' ' + P[r.k][i]).join('・'), vcls: 'num' })); }); return ex; }
+const isOff = r => ORDER.every(i => !P[r.k][i]);
+function exceptions() { const ex = []; planRows().forEach(r => { if (isOff(r)) return ex.push(cell({ tap: 'months', label: r.m + '月勤務分', val: '休む', vcls: '' })); const diff = ORDER.filter(i => P[r.k][i] !== baseOf(i)); if (diff.length) ex.push(cell({ tap: 'months', label: r.m + '月勤務分', val: diff.map(i => PJ[i][1] + ' ' + P[r.k][i] + '時間').join('・'), vcls: 'num' })); }); return ex; }
+const hrsRow = (i, val, attrs, sub) => { const [p, j] = PJ[i];
+  return '<div class="cell job">' + jobTile(j) + '<span class="lbl">' + esc(j) + (sub ? '<small>' + sub + '</small>' : '') + '</span><label class="hrs"><input type="number" inputmode="decimal" min="0" ' + attrs + ' value="' + (val || '') + '" placeholder="0" aria-label="' + j + 'の時間"><span>時間</span></label>' +
+    '<span class="stepper"><button type="button" ' + attrs + ' data-d="-5" aria-label="5時間減らす">−</button><i></i><button type="button" ' + attrs + ' data-d="5" aria-label="5時間増やす">＋</button></span></div>'; };
+function planBar() { const b = $('planbar'); if (b) b.hidden = !planDirty(); if ($('plan-head')) $('plan-head').innerHTML = planHead(); }
 function planTab() {
   if (!P) { P = {}; Object.keys(S.plan).forEach(k => P[k] = S.plan[k].slice()); P0 = JSON.parse(JSON.stringify(P)); }
-  let h = head('計画', '');
+  let h = head('計画', 'これから働く時間を決めて、年収がどうなるかを見る');
   h += '<section class="hero col sticky" id="plan-head">' + planHead() + '</section>';
-  h += '<h2 class="sh">毎月の予定</h2><div class="list">' + ORDER.map(i => { const [p, j] = PJ[i];
-    return '<div class="cell job">' + jobTile(j) + '<span class="lbl">' + esc(j) + '<small>' + esc(p) + '</small></span><label class="hrs"><input type="number" inputmode="decimal" min="0" data-i="' + i + '" value="' + (baseOf(i) || '') + '" placeholder="0" aria-label="毎月の' + j + 'の時間"><span>時間</span></label></div>'; }).join('') + '</div>';
-  const ex = exceptions();
-  h += '<h2 class="sh">月ごとの例外</h2><div class="list">' + ex.join('') + cell({ tap: 'months', icon: tile('calendar', C.orange), label: '月別に変える' }) + '</div>';
-  h += '<h2 class="sh">業務と時給</h2><div class="list">' + cell({ tap: 'rates', icon: tile('tag', C.gray), label: '時給表' }) + '</div>';
+  h += '<h2 class="sh">毎月の予定</h2><div class="list">' + ORDER.map(i => hrsRow(i, baseOf(i), 'data-b="' + i + '"', esc(PJ[i][0]))).join('') + '</div><p class="foot">変えると、これからの月すべてに入ります（例外の月はそのまま）</p>';
+  h += '<h2 class="sh">月ごとの例外</h2><div class="list">' + exceptions().join('') + cell({ tap: 'months', icon: tile('calendar', C.orange), label: '月ごとに変える・休む' }) + '</div>';
+  h += '<h2 class="sh">時給</h2><div class="list">' + cell({ tap: 'rates', icon: tile('tag', C.gray), label: '時給表', sub: '<small>業務の追加・時給の変更</small>' }) + '</div>';
+  h += '<div class="savebar" id="planbar" hidden><button type="button" class="btn-ghost" id="plan-undo">元に戻す</button><button type="button" class="btn-primary" id="plan-save">予定を保存</button></div>';
   return {
-    title: '計画', right: '<button type="button" class="icon-btn txt" data-act="saveplan" id="plan-save"' + (planDirty() ? '' : ' disabled') + '>保存</button>', html: h,
-    bind: () => $('view').querySelectorAll('.hrs input').forEach(el => { el.dataset.old = baseOf(Number(el.dataset.i)); el.onchange = () => {
-      const i = Number(el.dataset.i), old = Number(el.dataset.old), nv = Math.max(0, Number(el.value) || 0);
-      planRows().forEach(r => { if (P[r.k][i] === old) P[r.k][i] = nv; }); render(); }; })
+    title: '計画', html: h,
+    bind: () => {
+      const setBase = (i, nv) => { const old = baseOf(i); planRows().forEach(r => { if (!isOff(r) && P[r.k][i] === old) P[r.k][i] = nv; }); };
+      $('view').querySelectorAll('.stepper button').forEach(b => b.onclick = () => { const i = Number(b.dataset.b), nv = Math.max(0, baseOf(i) + Number(b.dataset.d)); setBase(i, nv); render(); });
+      $('view').querySelectorAll('.hrs input').forEach(el => el.onchange = () => { setBase(Number(el.dataset.b), Math.max(0, Number(el.value) || 0)); render(); });
+      $('plan-save').onclick = () => savePlan();
+      $('plan-undo').onclick = () => { P = JSON.parse(JSON.stringify(P0)); render(); };
+      planBar();
+    }
   };
 }
 function planMonthsView() {
-  return {
-    title: () => '月別の予定',
-    body: () => planRows().map(r => '<h3 class="sh">' + r.m + '月勤務分' + (r.m === 1 ? '<span>' + r.y + '年</span>' : '') + '</h3><div class="list">' + ORDER.map(i => { const [p, j] = PJ[i];
-      return '<div class="cell job">' + jobTile(j) + '<span class="lbl">' + esc(j) + '</span><label class="hrs"><input type="number" inputmode="decimal" min="0" data-k="' + r.k + '" data-i="' + i + '" value="' + (P[r.k][i] || '') + '" placeholder="0" aria-label="' + r.m + '月の' + j + 'の時間"><span>時間</span></label></div>'; }).join('') + '</div>').join(''),
-    bind: () => $('s-body').querySelectorAll('.hrs input').forEach(el => el.oninput = () => { P[el.dataset.k][el.dataset.i] = Math.max(0, Number(el.value) || 0); }),
+  const body = () => '<section class="hero col" id="pm-head">' + planHead() + '</section><p class="foot">閉じたあと「予定を保存」を押すと保存されます</p>' + planRows().map(r => { const off = isOff(r);
+    return '<h3 class="sh">' + r.m + '月勤務分' + (r.m === 1 ? '（' + r.y + '年）' : '') + '<button type="button" class="hbtn" data-off="' + r.k + '">' + (off ? '働く' : '休む') + '</button></h3>' +
+      (off ? '<div class="list"><div class="cell"><span class="lbl dimtxt">この月は休み</span></div></div>' : '<div class="list">' + ORDER.map(i => hrsRow(i, P[r.k][i], 'data-k="' + r.k + '" data-i="' + i + '"')).join('') + '</div>'); }).join('');
+  const view = {
+    title: () => '月ごとに変える',
+    body,
+    bind: () => {
+      const b = $('s-body'), upd = () => { $('pm-head').innerHTML = planHead(); };
+      b.querySelectorAll('.stepper button').forEach(x => x.onclick = () => { const { k, i, d } = x.dataset; P[k][i] = Math.max(0, (P[k][i] || 0) + Number(d)); x.closest('.cell').querySelector('input').value = P[k][i] || ''; upd(); });
+      b.querySelectorAll('.hrs input').forEach(el => el.oninput = () => { P[el.dataset.k][el.dataset.i] = Math.max(0, Number(el.value) || 0); upd(); });
+      b.querySelectorAll('[data-off]').forEach(x => x.onclick = () => { const k = x.dataset.off, r = { k };
+        if (isOff(r)) { const prev = OFF[k] || ORDER.map(i => baseOf(i)); ORDER.forEach((i, n) => P[k][i] = prev[n]); } else { OFF[k] = ORDER.map(i => P[k][i]); ORDER.forEach(i => P[k][i] = 0); }
+        const st = b.scrollTop; b.innerHTML = body(); view.bind(); b.scrollTop = st; });
+    },
     onclose: () => render()
   };
+  return view;
 }
 function savePlan() {
   if (!planDirty()) return;
@@ -340,7 +376,7 @@ const dirty = () => !!S && stack.length > 0 && changedPlaces().length > 0;
 function openMonth(m, keep) { selM = m; edit = keep || {}; openSheet(monthView()); }
 function monthView() {
   return {
-    title: () => curMo().m + '月支給分',
+    title: () => curMo().m + '月支給分（' + workMonth(curMo().m) + '月勤務）',
     action: '保存',
     ready: () => dirty(),
     body: () => {
@@ -361,7 +397,7 @@ function monthView() {
         h += '</div><p class="foot" id="f-' + q + '">' + footText(p) + '</p>';
       });
       h += '<h3 class="sh">給与明細</h3><div class="list">' + PLACES().map(p => { const pay = S.pays.find(x => x.place === p && x.ym && x.ym[0] === mo.y && x.ym[1] === mo.m);
-        return '<button type="button" class="cell" data-go="pay" data-p="' + esc(p) + '">' + placeTile(p) + '<span class="lbl">' + esc(p) + '</span><span class="val ' + (pay ? 'ok' : '') + '">' + (pay ? '入力済み' : '未入力') + '</span><span class="chev"></span></button>'; }).join('') + '</div>';
+        return '<button type="button" class="cell" data-go="pay" data-p="' + esc(p) + '">' + placeTile(p) + '<span class="lbl">' + esc(p) + '<small>給与・報酬・交通費・所得税</small></span><span class="val ' + (pay ? 'ok' : '') + '">' + (pay ? '入力済み' : '未入力') + '</span><span class="chev"></span></button>'; }).join('') + '</div>';
       return h;
     },
     bind: () => {
@@ -481,17 +517,24 @@ function parseTable(p, txt) {
 
 /* ---------- 明細 ---------- */
 function payView(p) {
-  const F = [['salary', '給与（課税分）'], ['fee', '報酬（業務委託）'], ['commute', '通勤手当など'], ['taxS', '所得税（給与）'], ['taxF', '所得税（報酬）']];
-  const net = () => ['salary', 'fee', 'commute'].reduce((s, k) => s + (Number($('p-' + k).value) || 0), 0) - ['taxS', 'taxF'].reduce((s, k) => s + (Number($('p-' + k).value) || 0), 0);
+  // 明細の欄：支給されたもの／引かれたもの。総支給額と差引支給額は計算で出す
+  const PAY = [['salary', '給与', '時給の仕事（担任助手・東進総研・模試運営など）'], ['fee', '報酬', '明細に「報酬」「業務委託」とあるもの'], ['commute', '交通費', '通勤手当など。税金とラインの計算には入らない']];
+  const DED = [['taxS', '所得税（給与）', ''], ['taxF', '所得税（報酬）', '']];
+  const F = PAY.concat(DED), val = k => Number($('p-' + k).value) || 0;
+  const gross = () => PAY.reduce((s, [k]) => s + val(k), 0), net = () => gross() - DED.reduce((s, [k]) => s + val(k), 0);
+  const field = r => ([k, l, hint]) => '<label class="cell field"><span class="lbl">' + l + (hint ? '<small>' + hint + '</small>' : '') + '</span><input type="number" inputmode="numeric" id="p-' + k + '" value="' + (r[k] || '') + '" placeholder="0"><span class="unit">円</span></label>';
   return {
     title: () => '給与明細（' + p + '）',
     action: '保存',
     ready: () => F.some(([k]) => $('p-' + k) && $('p-' + k).value !== ''),
     body: () => {
       const mo = curMo(), r = S.pays.find(x => x.place === p && x.ym && x.ym[0] === mo.y && x.ym[1] === mo.m) || {};
-      return '<h3 class="sh place">' + placeTile(p) + mo.m + '月支給分</h3><div class="list plain">' + F.map(([k, l]) => '<label class="cell field"><span class="lbl">' + l + '</span><input type="number" inputmode="numeric" id="p-' + k + '" value="' + (r[k] || '') + '" placeholder="0"><span class="unit">円</span></label>').join('') + '</div><div class="list plain" style="margin-top:16px"><div class="cell"><span class="lbl">差引支給額</span><span class="val strong num" id="p-net">' + yen(r.net || 0) + '</span></div></div>';
+      return '<h3 class="sh place">' + placeTile(p) + mo.m + '月支給分</h3>' +
+        '<h3 class="sh">支給されたもの</h3><div class="list plain">' + PAY.map(field(r)).join('') + '<div class="cell"><span class="lbl">総支給額</span><span class="val strong num" id="p-gross">' + yen((r.salary || 0) + (r.fee || 0) + (r.commute || 0)) + '</span></div></div>' +
+        '<h3 class="sh">引かれたもの</h3><div class="list plain">' + DED.map(field(r)).join('') + '</div>' +
+        '<div class="list plain" style="margin-top:16px"><div class="cell"><span class="lbl">差引支給額（振り込まれる額）</span><span class="val strong num" id="p-net">' + yen(r.net || 0) + '</span></div></div>';
     },
-    bind: () => F.forEach(([k]) => $('p-' + k).oninput = () => { $('p-net').textContent = yen(net()); refreshButtons(); }),
+    bind: () => F.forEach(([k]) => $('p-' + k).oninput = () => { $('p-gross').textContent = yen(gross()); $('p-net').textContent = yen(net()); refreshButtons(); }),
     run: () => {
       const mo = curMo(), v = k => $('p-' + k).value === '' ? '' : Number($('p-' + k).value), keep = JSON.parse(JSON.stringify(edit));
       return guard(async () => {
