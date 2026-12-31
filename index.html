@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>バイト代</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="バイト代">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<!-- 上のバー：スクロールすると小さいタイトルが出る -->
+<header class="navbar" id="navbar">
+  <span class="nb-side"></span>
+  <h2 class="nb-title" id="nb-title"></h2>
+  <span class="nb-side right" id="nb-right"></span>
+</header>
+
+<main id="view" tabindex="-1"></main>
+
+<!-- 下のタブ -->
+<nav class="tabbar" aria-label="画面の切り替え">
+  <button type="button" data-tab="home"></button>
+  <button type="button" data-tab="months"></button>
+  <button type="button" data-tab="tax"></button>
+  <button type="button" data-tab="settings"></button>
+</nav>
+
+<!-- 下から出る編集画面 -->
+<div class="scrim" id="scrim" hidden></div>
+<section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="s-title" hidden>
+  <div class="grab" aria-hidden="true"></div>
+  <div class="bar"><button type="button" id="s-left">キャンセル</button><h2 id="s-title"></h2><button type="button" id="s-right">保存</button></div>
+  <div class="sbody" id="s-body"></div>
+</section>
+
+<!-- 保存せずに閉じるときの確認（アクションシート） -->
+<div class="confirm" id="confirm" hidden>
+  <div class="cf-box">
+    <div class="cf-group"><p class="cf-msg">保存していない変更があります</p><button type="button" class="cf-btn danger" id="c-discard">変更を破棄</button></div>
+    <button type="button" class="cf-btn cancel" id="c-keep">編集を続ける</button>
+  </div>
+</div>
+
+<!-- ログイン -->
+<section class="login" id="login" hidden>
+  <img src="icons/icon-180.png" alt="" class="login-icon">
+  <h1>バイト代</h1>
+  <p id="login-msg">Googleアカウントでログインすると、スプレッドシート「2027_バイト代」を読み書きできます。</p>
+  <button type="button" class="btn-primary" id="login-btn">Googleでログイン</button>
+</section>
+
+<div class="busy" id="busy" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="config.js"></script>
+<script src="icons.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

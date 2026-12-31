@@ -1,0 +1,489 @@
+'use strict';
+const CFG = window.BAITO_CONFIG || {}, FIRST = 5;
+const SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + CFG.sheetId + '/edit';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = s => { const v = Number(String(s == null ? '' : s).replace(/[¥,\s円%]/g, '').replace('−', '-')); return isNaN(v) ? 0 : v; };
+const yen = v => (v < 0 ? '−' : '') + '¥' + Math.round(Math.abs(v)).toLocaleString('ja-JP');
+const pad2 = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+const key = s => { const m = String(s).match(/(\d{4})\D(\d{1,2})\D(\d{1,2})/); return m ? m[1] + '-' + pad2(m[2]) + '-' + pad2(m[3]) : ''; };
+const ym = s => { const m = String(s).match(/(\d{4})\D+(\d{1,2})/); return m ? [Number(m[1]), Number(m[2])] : null; };
+const md = k => Number(k.slice(5, 7)) + '/' + Number(k.slice(8));
+const man = v => v >= 10000 ? (Math.round(v / 1000) / 10) + '<small>万</small>' : Math.round(v).toLocaleString('ja-JP') + '<small>円</small>';
+const r2 = v => Math.round(v * 100) / 100;
+const LS = { get: k => { try { return JSON.parse(localStorage.getItem('baito.' + k)); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem('baito.' + k, JSON.stringify(v)); } catch (e) { } }, del: k => { try { localStorage.removeItem('baito.' + k); } catch (e) { } } };
+
+/* ================= Googleログイン（画面を移動して戻ってくる方式） ================= */
+const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
+function token() { const t = LS.get('token'); return t && t.exp > Date.now() + 60000 ? t.v : null; }
+function signIn(silent) {
+  const st = Math.random().toString(36).slice(2); LS.set('state', st);
+  const p = new URLSearchParams({ client_id: CFG.clientId, redirect_uri: redirectUri(), response_type: 'token', scope: SCOPE, include_granted_scopes: 'true', state: st });
+  if (silent) p.set('prompt', 'none');
+  location.replace('https://accounts.google.com/o/oauth2/v2/auth?' + p);
+}
+let authError = '';
+function takeRedirect() {
+  if (!/access_token|error=/.test(location.hash)) return;
+  const h = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', location.pathname);
+  if (h.get('state') !== LS.get('state')) return;
+  LS.del('state');
+  if (h.get('access_token')) { LS.set('token', { v: h.get('access_token'), exp: Date.now() + Number(h.get('expires_in') || 3600) * 1000 }); LS.set('signed', 1); }
+  else authError = h.get('error') || 'error';
+}
+function signOut() { const t = token(); if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST' }).catch(() => { }); ['token', 'signed', 'cache'].forEach(LS.del); location.reload(); }
+
+/* ================= スプレッドシートとのやりとり（Sheets API） ================= */
+async function api(path, opt) {
+  const t = token(); if (!t) throw { code: 'auth' };
+  const r = await fetch('https://sheets.googleapis.com/v4/spreadsheets/' + CFG.sheetId + path, Object.assign({}, opt, { headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' } }));
+  if (r.status === 401) { LS.del('token'); throw { code: 'auth' }; }
+  if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) { } throw { code: r.status, message: m }; }
+  return r.json();
+}
+let getMany = async ranges => (await api('/values:batchGet?' + ranges.map(r => 'ranges=' + encodeURIComponent(r)).join('&'))).valueRanges.map(v => v.values || []);
+let putVals = (range, values) => api('/values/' + encodeURIComponent(range) + '?valueInputOption=USER_ENTERED', { method: 'PUT', body: JSON.stringify({ values }) });
+if (window.BAITO_MOCK) ({ getMany, putVals } = window.BAITO_MOCK);
+const get = async r => (await getMany([r]))[0];
+const upto = rows => { const n = rows.findIndex(r => !r || !r[0]); return n < 0 ? rows : rows.slice(0, n); };
+
+function errText(e) {
+  if (!navigator.onLine) return '電波がないので、前に読み込んだ内容を出しています。';
+  if (e && e.code === 403) return 'このGoogleアカウントでは、スプレッドシートを開けません。持ち主のアカウントでログインし直してください。';
+  if (e && e.code === 404) return 'スプレッドシートが見つかりません。config.js のIDを確かめてください。';
+  return 'スプレッドシートとやりとりできませんでした（' + ((e && (e.message || e.code)) || '不明') + '）。少し待って、右上の更新を押してください。';
+}
+
+/* ================= 読み込み ================= */
+const RANGES = ["'税金と負担'!A5:B34", "'税金と負担'!A39:G43", "'月別集計'!A5:G16", "'勤務記録'!A5:G1000", "'給与明細'!A5:I300", "'設定'!A6:E21", "'設定'!A24:C25"];
+let S = null, msg = '', busyN = 0, updated = null;
+function build(raw) {
+  const [tax, lines, mon, work, pay, cfg, cls] = raw;
+  const T = r => (tax[r - 5] || [])[1];
+  const opts = {}, rates = {}, hist = {}, best = {}, now = Date.now();
+  upto(cfg).forEach(([p, j, w, d], i) => {
+    if (!p || !j) return;
+    (opts[p] = opts[p] || []).indexOf(j) < 0 && opts[p].push(j);
+    const k = p + '|' + j, t = key(d) ? new Date(key(d) + 'T00:00:00').getTime() : 0;
+    (hist[k] = hist[k] || []).push({ rate: num(w), from: key(d) });
+    if (w && t <= now && (!(k in best) || t >= best[k])) { best[k] = t; rates[k] = num(w); }
+    if (w && !(k in rates)) rates[k] = num(w);
+  });
+  return {
+    income: num(T(5)), confirmed: num(T(6)), total: num(T(10)), student: T(11) || '', tax: num(T(16)), withheld: num(T(17)),
+    refund: num(T(18)), kokuho: num(T(22)), juumin: num(T(25)), net: num(T(34)),
+    lines: lines.filter(r => r[0] && r[2]).map(r => ({ name: r[0], target: r[1], amount: num(r[2]), remain: num(r[4]), status: r[6] || '' })),
+    months: mon.map(r => { const a = ym(r[0]) || [0, 0]; return { y: a[0], m: a[1], shin: num(r[1]), shinK: r[2] || '', naga: num(r[3]), nagaK: r[4] || '', total: num(r[1]) + num(r[3]) }; }).filter(m => m.y),
+    works: upto(work).map(r => ({ date: key(r[0]), place: r[1], job: r[2], hours: num(r[3]) })),
+    pays: upto(pay).map(r => ({ ym: ym(r[0]), place: r[1], salary: num(r[2]), fee: num(r[3]), commute: num(r[4]), taxS: num(r[5]), taxF: num(r[6]), net: num(r[7]) })),
+    cfgCount: upto(cfg).length, opts, rates, hist,
+    close: Object.fromEntries(cls.filter(r => r[0]).map(r => [r[0], { c: num(r[1]), k: num(r[2]) || 1 }]))
+  };
+}
+async function load() {
+  busy(true);
+  try {
+    const raw = await getMany(RANGES);
+    S = build(raw); updated = new Date(); msg = '';
+    LS.set('cache', { raw, at: updated.getTime() });
+  } catch (e) {
+    if (e && e.code === 'auth') { busy(false); return needLogin(); }
+    msg = errText(e);
+  } finally { busy(false); }
+  render();
+}
+
+/* ================= 締め期間（ナガセは26日締め、進学プラザは月末締め、どちらも翌月払い） ================= */
+const PLACES = () => Object.keys(S.opts).sort((a, b) => (a === 'ナガセ' ? -1 : b === 'ナガセ' ? 1 : 0));
+const closing = p => (S.close || {})[p] || { c: 0, k: 1 };
+function periodForPay(p, y, m) {
+  const { c, k } = closing(p); let ey = y, em = m - k; while (em < 1) { em += 12; ey--; }
+  const end = c ? new Date(ey, em - 1, c) : new Date(ey, em, 0), start = c ? new Date(ey, em - 2, c + 1) : new Date(ey, em - 1, 1);
+  return { start: ymd(start), end: ymd(end) };
+}
+function payOfDate(p, k) { const d = new Date(k + 'T00:00:00'), { c, k: sh } = closing(p); let y = d.getFullYear(), m = d.getMonth() + 1 + sh; if (c && d.getDate() > c) m++; while (m > 12) { m -= 12; y++; } return [y, m]; }
+function defaultMonth() {
+  const t = ymd(new Date());
+  const ok = S.months.filter(mo => PLACES().some(p => periodForPay(p, mo.y, mo.m).end <= t));
+  return (ok[ok.length - 1] || S.months[0] || {}).m || 1;
+}
+const monthOf = m => S.months.find(mo => mo.m === m) || S.months[0];
+function recorded(p, per) { const t = {}; S.works.forEach(w => { if (w.place === p && w.date >= per.start && w.date <= per.end) t[w.job] = r2((t[w.job] || 0) + w.hours); }); return t; }
+const rateOf = (p, j) => S.rates[p + '|' + j] || 0;
+const amountOf = (mo, p) => p === 'ナガセ' ? mo.naga : mo.shin;
+const kindOf = (mo, p) => p === 'ナガセ' ? mo.nagaK : mo.shinK;
+function stateOf(k) { if (!/予定|記録/.test(k)) return 'done'; if (/記録|確定/.test(k)) return 'rec'; return 'plan'; }
+function monthState(mo) { const a = PLACES().map(p => stateOf(kindOf(mo, p))); return a.every(s => s === 'done') ? 'done' : a.some(s => s !== 'plan') ? 'rec' : 'plan'; }
+const STATE = { done: ['check', '確定', 'ok'], rec: ['pencil', '入力済み', 'warn'], plan: ['clock', '見込み', ''] };
+const stateLine = st => '<small class="' + STATE[st][2] + '">' + ic(STATE[st][0]) + STATE[st][1] + '</small>';
+const calIcon = (y, m) => '<span class="cal" aria-hidden="true"><b>' + y + '</b><span>' + m + '</span></span>';
+
+/* ================= 共通の部品 ================= */
+function busy(on) { busyN += on ? 1 : -1; $('busy').hidden = busyN <= 0; const r = document.querySelector('[data-act=refresh]'); if (r) r.classList.toggle('spin', busyN > 0); refreshButtons(); }
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2600); }
+const head = (t, sub) => '<h1 class="big">' + t + '</h1><p class="big-sub">' + (sub || '&nbsp;') + '</p>' + (msg ? '<div class="msg">' + ic('warn') + '<span>' + esc(msg) + '</span></div>' : '');
+const cell = (o) => {
+  const tag = o.tap ? 'button type="button"' : 'div', end = o.tap ? 'button' : 'div';
+  return '<' + tag + ' class="cell ' + (o.cls || '') + '"' + (o.tap ? ' data-tap="' + o.tap + '"' : '') + '>' + (o.icon || '') + '<span class="lbl">' + o.label + (o.sub ? o.sub : '') + '</span>' +
+    (o.val != null ? '<span class="val ' + (o.vcls || '') + '">' + o.val + '</span>' : '') + (o.tap && !o.nochev ? '<span class="chev" aria-hidden="true"></span>' : '') + '</' + end + '>';
+};
+
+/* ================= タブ ================= */
+const TABS = { home: ['house', 'ホーム'], months: ['calendar', '月ごと'], tax: ['yen', '税金'], settings: ['gear', '設定'] };
+let tab = LS.get('tab') || 'home';
+document.querySelectorAll('.tabbar button').forEach(b => {
+  const [i, l] = TABS[b.dataset.tab]; b.innerHTML = ic(i) + '<span>' + l + '</span>';
+  b.onclick = () => { if (tab === b.dataset.tab) return window.scrollTo({ top: 0, behavior: 'smooth' }); tab = b.dataset.tab; LS.set('tab', tab); window.scrollTo(0, 0); render(); };
+});
+addEventListener('scroll', () => $('navbar').classList.toggle('solid', scrollY > 30), { passive: true });
+
+function render() {
+  if (!S) return;
+  document.querySelectorAll('.tabbar button').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  const V = { home: homeView, months: monthsView, tax: taxView, settings: settingsView }[tab]();
+  $('nb-title').textContent = V.title;
+  $('nb-right').innerHTML = V.right || '';
+  $('view').innerHTML = V.html;
+  $('view').querySelectorAll('[data-tap]').forEach(el => el.onclick = () => TAP[el.dataset.tap.split(':')[0]](el.dataset.tap.split(':').slice(1).join(':')));
+  $('nb-right').querySelectorAll('[data-act]').forEach(el => el.onclick = () => ACT[el.dataset.act]());
+  if (busyN > 0) busy(true), busy(false);
+}
+const ACT = { refresh: () => load() };
+const refreshBtn = '<button type="button" class="icon-btn" data-act="refresh" aria-label="スプレッドシートから読み直す">' + ic('refresh') + '</button>';
+const TAP = {
+  month: m => openMonth(Number(m)),
+  tab: t => { tab = t; LS.set('tab', t); window.scrollTo(0, 0); render(); },
+  plan: () => openSheet(planView()),
+  rate: k => { const [p, j] = k.split('|'); openSheet(rateView(p, j)); },
+  addjob: p => openSheet(addView(p, true)),
+  sheet: () => window.open(SHEET_URL, '_blank'),
+  logout: () => signOut()
+};
+
+/* ---------- ホーム ---------- */
+function homeView() {
+  const y = (S.months[0] || {}).y, m = defaultMonth(), mo = monthOf(m);
+  const cp = S.income ? Math.min(100, S.confirmed / S.income * 100) : 0;
+  const over = S.lines.filter(l => l.remain < 0).length;
+  let h = head('バイト代', y ? y + '年' : '');
+  const done = S.months.filter(x => monthState(x) === 'done').length, pc = done / 12 * 100;
+  h += '<section class="hero" aria-label="年間の見込み"><span class="ring" role="img" aria-label="12か月中' + done + 'か月が明細で確定"><svg viewBox="0 0 42 42"><circle cx="21" cy="21" r="15.915" class="rb"/>' + (done ? '<circle cx="21" cy="21" r="15.915" class="rf" stroke-dasharray="' + pc.toFixed(1) + ' ' + (100 - pc).toFixed(1) + '"/>' : '') + '</svg><b><span class="num">' + done + '<small>/12</small></span><em>か月確定</em></b></span>' +
+    '<span class="hi"><span class="k">年間見込み</span><span class="n num">' + yen(S.income) + '</span><span class="s">確定 <b class="num">' + yen(S.confirmed) + '</b></span></span></section>';
+  h += '<div class="minis">' + [['手取り', S.net], ['所得税', S.tax], ['住民税', S.juumin]].map(([k, v]) => '<div class="mini"><b class="num">' + man(v) + '</b><span>' + k + '</span></div>').join('') + '</div>';
+  h += '<h2 class="sh">' + m + '月の支給</h2><div class="list">' + PLACES().map(p => {
+    const per = periodForPay(p, mo.y, mo.m), st = stateOf(kindOf(mo, p));
+    return cell({ tap: 'month:' + m, icon: placeTile(p), label: esc(p), sub: '<small>' + md(per.start) + '〜' + md(per.end) + '</small>', val: yen(amountOf(mo, p)) + '<small class="' + STATE[st][2] + '">' + STATE[st][1] + '</small>', vcls: 'strong num' });
+  }).join('') + '</div>';
+  h += '<div class="action"><button type="button" class="btn-primary" data-tap="month:' + m + '">' + ic('pencil') + m + '月分を入力</button></div>';
+  h += '<h2 class="sh">判定ライン<span class="' + (over ? 'bad' : 'ok') + '">' + (over ? over + '本超過' : 'すべて内側') + '</span></h2><div class="list">' +
+    S.lines.map(l => cell({ tap: 'tab:tax', icon: lineTile(l.name), label: esc(lineShort(l.name)), val: l.remain < 0 ? yen(-l.remain) + '<small>超過</small>' : yen(l.remain) + '<small>あと</small>', vcls: (l.remain < 0 ? 'bad' : l.status === '接近' ? 'warn' : 'ok') + ' num' })).join('') + '</div>';
+  h += '<p class="foot">' + (updated ? updated.getHours() + ':' + pad2(updated.getMinutes()) + ' 更新' : '') + '</p>';
+  return { title: 'バイト代', right: refreshBtn, html: h };
+}
+
+/* ---------- 月ごと ---------- */
+function monthsView() {
+  const cur = defaultMonth(), y = (S.months[0] || {}).y, sum = S.months.reduce((a, mo) => a + mo.total, 0);
+  let h = head('月ごと', y + '年の支給');
+  h += '<div class="list">' + S.months.map(mo => cell({ tap: 'month:' + mo.m, cls: mo.m === cur ? 'cur' : '', icon: calIcon(mo.y, mo.m), label: mo.m + '月', sub: stateLine(monthState(mo)), val: yen(mo.total), vcls: 'strong num' })).join('') + '</div>';
+  h += '<p class="foot">合計 ' + yen(sum) + '</p>';
+  return { title: '月ごと', right: refreshBtn, html: h };
+}
+
+/* ---------- 税金 ---------- */
+function taxView() {
+  const y = (S.months[0] || {}).y;
+  let h = head('税金と扶養', y + '年の見込み');
+  h += '<h2 class="sh">判定ライン</h2><div class="list">' + S.lines.map(l => {
+    const base = /合計所得/.test(l.target) ? S.total : S.income, p = l.amount ? Math.min(100, base / l.amount * 100) : 0, ov = l.remain < 0;
+    return '<div class="cell">' + lineTile(l.name) + '<span class="lbl">' + esc(lineShort(l.name)) + '<small>' + esc(l.target) + ' ' + yen(l.amount) + ' まで</small>' +
+      '<span class="meter"><span class="track' + (ov ? ' bad' : '') + '"><i style="width:' + p + '%"></i></span></span></span>' +
+      '<span class="val ' + (ov ? 'bad' : l.status === '接近' ? 'warn' : 'ok') + ' num">' + (ov ? yen(-l.remain) + '<small>超過</small>' : yen(l.remain) + '<small>あと</small>') + '</span></div>';
+  }).join('') + '</div>';
+  h += '<h2 class="sh">' + y + '年分の所得税</h2><div class="list">' +
+    cell({ icon: tile('wallet', C.green), label: '給与の見込み', val: yen(S.income), vcls: 'num' }) +
+    cell({ icon: tile('chart', C.indigo), label: '合計所得', val: yen(S.total), vcls: 'num' }) +
+    cell({ icon: tile('receipt', C.red), label: '所得税（年分）', val: yen(S.tax), vcls: 'num' }) +
+    cell({ icon: tile('doc', C.gray), label: '源泉徴収された額', val: yen(S.withheld), vcls: 'num' }) +
+    cell({ icon: tile('back', S.refund >= 0 ? C.green : C.red), label: S.refund >= 0 ? '確定申告で還付' : '確定申告で納付', val: yen(Math.abs(S.refund)), vcls: 'strong num ' + (S.refund >= 0 ? 'ok' : 'bad') }) +
+    cell({ icon: tile('idcard', C.green), label: '勤労学生控除', val: esc(S.student) }) + '</div>';
+  h += '<h2 class="sh">' + (y + 1) + '年度にかかる負担</h2><div class="list">' +
+    cell({ icon: tile('hall', C.brown), label: '住民税', val: yen(S.juumin), vcls: 'num' }) +
+    cell({ icon: tile('cross', C.pink), label: '国民健康保険', sub: '<small>自分で加入した場合</small>', val: yen(S.kokuho), vcls: 'num' }) + '</div>';
+  h += '<div class="list" style="margin-top:24px">' + cell({ icon: tile('wallet', C.blue), label: '年間の手取り', val: yen(S.net), vcls: 'strong num' }) + '</div>';
+  return { title: '税金と扶養', right: refreshBtn, html: h };
+}
+
+/* ---------- 設定 ---------- */
+function settingsView() {
+  let h = head('設定', '');
+  PLACES().forEach(p => {
+    h += '<h2 class="sh">' + esc(p) + 'の時給</h2><div class="list">' + S.opts[p].map(j => cell({ tap: 'rate:' + p + '|' + j, icon: jobTile(j), label: esc(j), val: rateOf(p, j) ? yen(rateOf(p, j)) : '未設定', vcls: 'num' })).join('') +
+      '<button type="button" class="cell add" data-tap="addjob:' + esc(p) + '"><span class="plus">' + ic('plus') + '</span><span class="lbl">業務を追加</span></button></div>';
+  });
+  h += '<h2 class="sh">見込み</h2><div class="list">' + cell({ tap: 'plan', icon: tile('clock', C.orange), label: 'これからの予定時間' }) + '</div>';
+  h += '<h2 class="sh">データ</h2><div class="list">' + cell({ tap: 'sheet', icon: tile('table', C.green), label: 'スプレッドシートを開く', nochev: true, val: '' }) + '</div>';
+  h += '<div class="list" style="margin-top:24px">' + (window.BAITO_MOCK ? '' : '<button type="button" class="cell danger" data-tap="logout">ログアウト</button>') + '</div>';
+  return { title: '設定', html: h };
+}
+
+/* ================= 下から出るシート ================= */
+let stack = [], edit = {}, selM = null;
+function openSheet(view) { stack = [view]; drawSheet(); $('sheet').hidden = false; $('scrim').hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => { $('sheet').classList.add('on'); $('scrim').classList.add('on'); })); document.body.classList.add('lock'); }
+function closeSheet() { $('sheet').classList.remove('on'); $('scrim').classList.remove('on'); document.body.classList.remove('lock'); setTimeout(() => { $('sheet').hidden = true; $('scrim').hidden = true; }, 300); edit = {}; stack = []; LS.del('pending'); }
+function push(view) { stack.push(view); drawSheet(); }
+function pop() { stack.pop(); drawSheet(); }
+const topV = () => stack[stack.length - 1];
+function drawSheet() {
+  const v = topV(); if (!v) return;
+  const back = stack.length > 1;
+  $('s-left').innerHTML = back ? '<span class="chev back" aria-hidden="true"></span>戻る' : 'キャンセル';
+  $('s-title').textContent = v.title();
+  $('s-right').textContent = v.action || '';
+  $('s-right').hidden = !v.action;
+  $('s-body').innerHTML = v.body();
+  $('s-body').scrollTop = 0;
+  v.bind && v.bind();
+  refreshButtons();
+}
+$('s-left').onclick = () => { if (stack.length > 1) return pop(); if (dirty()) return $('confirm').hidden = false; closeSheet(); };
+$('scrim').onclick = () => { if (dirty()) return $('confirm').hidden = false; closeSheet(); };
+$('s-right').onclick = () => { const v = topV(); if (v && v.run && !$('s-right').disabled) v.run(); };
+$('c-discard').onclick = () => { $('confirm').hidden = true; closeSheet(); };
+$('c-keep').onclick = () => { $('confirm').hidden = true; };
+function refreshButtons() { const v = topV(); if (!v || !S) return; $('s-right').disabled = busyN > 0 || (v.ready ? !v.ready() : false); }
+async function guard(fn) { // 保存の共通処理：ログインが切れていたら、入れた内容を残したままログインし直す
+  busy(true);
+  try { await fn(); }
+  catch (e) {
+    if (e && e.code === 'auth') { LS.set('pending', { m: selM, edit }); return signIn(false); }
+    toast(errText(e));
+  } finally { busy(false); }
+}
+
+/* ---------- 1か月の画面 ---------- */
+const curMo = () => monthOf(selM);
+function curH(p) { const mo = curMo(); return edit[p] || recorded(p, periodForPay(p, mo.y, mo.m)); }
+function setH(p, j, v) { const c = Object.assign({}, curH(p)); c[j] = Math.max(0, r2(v)); edit[p] = c; }
+function changedPlaces() {
+  const mo = curMo();
+  return Object.keys(edit).filter(p => { const rec = recorded(p, periodForPay(p, mo.y, mo.m)), e = edit[p]; return [...new Set(Object.keys(rec).concat(Object.keys(e)))].some(j => (rec[j] || 0) !== (e[j] || 0)); });
+}
+const dirty = () => !!S && stack.length > 0 && changedPlaces().length > 0;
+function openMonth(m, keep) { selM = m; edit = keep || {}; openSheet(monthView()); }
+function monthView() {
+  return {
+    title: () => curMo().m + '月の支給',
+    action: '保存',
+    ready: () => dirty(),
+    body: () => {
+      const mo = curMo();
+      let h = '<div class="sum">' + calIcon(mo.y, mo.m) + '<span class="lbl">' + STATE[monthState(mo)][1] + '</span><b class="num">' + yen(mo.total) + '</b></div>';
+      PLACES().forEach(p => {
+        const per = periodForPay(p, mo.y, mo.m), rec = recorded(p, per), c = curH(p), q = esc(p);
+        const jobs = S.opts[p].slice(); Object.keys(rec).forEach(j => jobs.indexOf(j) < 0 && jobs.push(j));
+        const pay = S.pays.find(x => x.place === p && x.ym && x.ym[0] === mo.y && x.ym[1] === mo.m);
+        h += '<h3 class="sh place">' + placeTile(p) + q + '<span>' + md(per.start) + '〜' + md(per.end) + '</span></h3><div class="list">';
+        jobs.forEach((j, i) => {
+          const v = c[j] || 0, J = esc(j);
+          h += '<div class="cell job">' + jobTile(j) + '<span class="lbl">' + J + '<small>' + (rateOf(p, j) ? yen(rateOf(p, j)) + '/時' : '時給なし') + '</small></span>' +
+            '<label class="hrs"><input type="number" inputmode="decimal" step="0.25" min="0" data-p="' + q + '" data-j="' + J + '" value="' + (v || '') + '" placeholder="0" aria-label="' + J + 'の時間"><span>時間</span></label>' +
+            '<span class="stepper"><button type="button" data-p="' + q + '" data-j="' + J + '" data-d="-1" aria-label="' + J + 'を1時間減らす">−</button><i></i><button type="button" data-p="' + q + '" data-j="' + J + '" data-d="1" aria-label="' + J + 'を1時間増やす">＋</button></span></div>';
+        });
+        h += '<button type="button" class="cell add" data-go="add" data-p="' + q + '"><span class="plus">' + ic('plus') + '</span><span class="lbl">業務を追加</span></button>';
+        if (p === 'ナガセ') h += '<button type="button" class="cell" data-go="paste" data-p="' + q + '">' + tile('clipboard', C.gray) + '<span class="lbl">勤怠の表を貼り付けて入れる</span><span class="chev"></span></button>';
+        h += '<button type="button" class="cell" data-go="pay" data-p="' + q + '">' + tile('doc', pay ? C.green : C.gray) + '<span class="lbl">給与明細</span><span class="val ' + (pay ? 'ok' : '') + '">' + (pay ? '入力済み' : '未入力') + '</span><span class="chev"></span></button>';
+        h += '</div><p class="foot" id="f-' + q + '">' + footText(p) + '</p>';
+      });
+      return h;
+    },
+    bind: () => {
+      const b = $('s-body');
+      b.querySelectorAll('.stepper button').forEach(x => x.onclick = () => { const { p, j, d } = x.dataset; setH(p, j, (curH(p)[j] || 0) + Number(d)); x.closest('.cell').querySelector('input').value = curH(p)[j] || ''; afterEdit(p); });
+      b.querySelectorAll('.hrs input').forEach(i => i.oninput = () => { setH(i.dataset.p, i.dataset.j, Number(i.value) || 0); afterEdit(i.dataset.p); });
+      b.querySelectorAll('[data-go]').forEach(x => x.onclick = () => push({ add: addView, paste: pasteView, pay: payView }[x.dataset.go](x.dataset.p)));
+    },
+    run: saveMonth
+  };
+}
+function footText(p) {
+  const c = curH(p), hrs = Object.values(c).reduce((a, v) => a + (v || 0), 0), amt = Object.keys(c).reduce((a, j) => a + (c[j] || 0) * rateOf(p, j), 0);
+  return hrs ? r2(hrs) + '時間・' + yen(amt) : '';
+}
+function afterEdit(p) { const f = $('f-' + p); if (f) f.textContent = footText(p); refreshButtons(); }
+function saveMonth() {
+  const ch = changedPlaces(); if (!ch.length) return;
+  const mo = curMo(), E = JSON.parse(JSON.stringify(edit));
+  return guard(async () => {
+    const raw = upto(await get("'勤務記録'!A5:D1000")).map(r => [key(r[0]), r[1] || '', r[2] || '', num(r[3])]);
+    let rows = raw.slice();
+    ch.forEach(p => {
+      const per = periodForPay(p, mo.y, mo.m);
+      rows = rows.filter(r => !(r[1] === p && r[0] >= per.start && r[0] <= per.end));
+      Object.keys(E[p]).forEach(j => { if (E[p][j] > 0) rows.push([per.end, p, j, E[p][j]]); });
+    });
+    rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+    const total = Math.max(rows.length, raw.length), vals = rows.map(r => [r[0].replace(/-/g, '/'), r[1], r[2], r[3]]);
+    while (vals.length < total) vals.push(['', '', '', '']);
+    if (total) await putVals("'勤務記録'!A" + FIRST + ':D' + (FIRST + total - 1), vals);
+    closeSheet(); toast(mo.m + '月の支給分を保存しました');
+    await load();
+  });
+}
+
+/* ---------- 業務を追加・時給を変える（設定の時給表に1行足す） ---------- */
+async function addRateRow(p, j, rate, from, note) {
+  const n = upto(await get("'設定'!A6:A21")).length;
+  if (n >= 16) throw { message: '時給表がいっぱいです（16行）。スプレッドシートの「設定」で整理してください' };
+  await putVals("'設定'!A" + (6 + n) + ':E' + (6 + n), [[p, j, rate, from.replace(/-/g, '/'), note]]);
+}
+function addView(p, standalone) {
+  const from = () => selM && !standalone ? periodForPay(p, curMo().y, curMo().m).start : ymd(new Date());
+  return {
+    title: () => '業務を追加',
+    action: '追加',
+    ready: () => !!($('a-name') && $('a-name').value.trim() && Number($('a-rate').value) > 0 && $('a-from').value),
+    body: () => '<h3 class="sh place">' + placeTile(p) + esc(p) + '</h3><div class="list plain">' +
+      '<label class="cell field"><span class="lbl">業務名</span><input type="text" id="a-name" placeholder="例：TGT" enterkeyhint="next" autocomplete="off"></label>' +
+      '<label class="cell field"><span class="lbl">時給</span><input type="number" id="a-rate" inputmode="numeric" placeholder="例：2350"><span class="unit">円</span></label>' +
+      '<label class="cell field"><span class="lbl">いつの勤務から</span><input type="date" id="a-from" value="' + from() + '"></label></div>' +
+      '',
+    bind: () => { ['a-name', 'a-rate', 'a-from'].forEach(id => $(id).oninput = refreshButtons); setTimeout(() => $('a-name').focus(), 350); },
+    run: () => {
+      const name = $('a-name').value.trim(), rate = Number($('a-rate').value), f = $('a-from').value;
+      if ((S.opts[p] || []).indexOf(name) >= 0) return toast('「' + name + '」はもうあります');
+      const keep = JSON.parse(JSON.stringify(edit));
+      return guard(async () => {
+        await addRateRow(p, name, rate, f, 'アプリで追加');
+        await load();
+        toast('「' + name + '」を追加しました');
+        if (standalone) closeSheet(); else { edit = keep; pop(); }
+      });
+    }
+  };
+}
+function rateView(p, j) {
+  return {
+    title: () => j + 'の時給',
+    action: '保存',
+    ready: () => !!($('r-rate') && Number($('r-rate').value) > 0 && $('r-from').value && Number($('r-rate').value) !== rateOf(p, j)),
+    body: () => {
+      const h = (S.hist[p + '|' + j] || []).slice().sort((a, b) => a.from < b.from ? 1 : -1);
+      return '<h3 class="sh place">' + jobTile(j) + esc(p) + '・' + esc(j) + '</h3><div class="list plain">' +
+        '<label class="cell field"><span class="lbl">新しい時給</span><input type="number" id="r-rate" inputmode="numeric" value="' + (rateOf(p, j) || '') + '"><span class="unit">円</span></label>' +
+        '<label class="cell field"><span class="lbl">いつの勤務から</span><input type="date" id="r-from" value="' + ymd(new Date()) + '"></label></div>' +
+        '<p class="foot">この日より前は前の時給で計算</p>' +
+        (h.length ? '<h3 class="sh">これまでの時給</h3><div class="list plain">' + h.map(x => cell({ label: (x.from ? md(x.from).replace(/^/, x.from.slice(0, 4) + '年') + 'から' : '最初から'), val: yen(x.rate), vcls: 'num' })).join('') + '</div>' : '');
+    },
+    bind: () => { ['r-rate', 'r-from'].forEach(id => $(id).oninput = refreshButtons); },
+    run: () => guard(async () => { await addRateRow(p, j, Number($('r-rate').value), $('r-from').value, 'アプリで変更'); await load(); closeSheet(); toast(j + 'の時給を変えました'); })
+  };
+}
+
+/* ---------- 勤怠の表から入れる ---------- */
+function pasteView(p) {
+  return {
+    title: () => '勤怠の表から入れる',
+    action: '入れる',
+    ready: () => !!($('pt') && parseTable(p, $('pt').value).sum),
+    body: () => '<div class="list"><label class="cell area"><textarea id="pt" rows="8" placeholder="勤怠の表（日付と業務ごとの時間）をそのまま貼り付け"></textarea></label></div><p class="foot" id="pt-f">業務ごとに合計して入れます</p>',
+    bind: () => { $('pt').oninput = () => { const r = parseTable(p, $('pt').value); $('pt-f').textContent = r.msg; $('pt-f').className = 'foot' + (r.sum || !$('pt').value.trim() ? '' : ' bad'); refreshButtons(); }; setTimeout(() => $('pt').focus(), 350); },
+    run: () => { const r = parseTable(p, $('pt').value); if (!r.sum) return; selM = r.m; edit = {}; edit[p] = r.sum; stack = [monthView()]; drawSheet(); toast(r.msg); }
+  };
+}
+function parseTable(p, txt) {
+  const jobs = S.opts[p] || [], tok = txt.trim().split(/[\s,\t]+/).filter(Boolean), isD = t => /^\d{4}[-\/]\d{1,2}[-\/]\d{1,2}$/.test(t), first = tok.findIndex(isD);
+  if (!txt.trim()) return { msg: '業務ごとに合計して入れます' };
+  if (first < 0) return { msg: '日付（2026-12-01 の形）が見つかりません' };
+  const cols = tok.slice(0, first).filter(t => !/^[（(]?時間[）)]?$/.test(t) && t !== '合計').map(h => { const n = h.replace(/^\d+\s*[:：]\s*/, ''); return { raw: n, job: jobs.find(j => j === n) || jobs.find(j => j.indexOf(n) === 0 || n.indexOf(j) === 0) || null }; });
+  if (!cols.length) return { msg: '業務名の行が見つかりません' };
+  const sum = {}, dates = [];
+  for (let i = first; i < tok.length; i++) {
+    if (!isD(tok[i])) continue; dates.push(key(tok[i]));
+    const v = []; let k = i + 1;
+    while (k < tok.length && !isD(tok[k]) && tok[k] !== '合計' && v.length < cols.length) { if (!isNaN(Number(tok[k]))) v.push(Number(tok[k])); k++; }
+    cols.forEach((c, ci) => { if (c.job && v[ci] > 0) sum[c.job] = r2((sum[c.job] || 0) + v[ci]); });
+  }
+  if (!Object.keys(sum).length) return { msg: '取り込める時間がありません' };
+  dates.sort();
+  const [yy, mm] = payOfDate(p, dates[dates.length - 1]);
+  if (!S.months.some(mo => mo.y === yy && mo.m === mm)) return { msg: 'この表は ' + yy + '年' + mm + '月支給の分で、このシートの年ではありません' };
+  const skip = cols.filter(c => !c.job).map(c => c.raw);
+  return { sum, m: mm, msg: dates.length + '日分 → ' + mm + '月の支給：' + Object.keys(sum).map(j => j + ' ' + sum[j] + '時間').join('・') + (skip.length ? '（' + skip.join('・') + 'は業務にないので除く）' : '') };
+}
+
+/* ---------- 明細 ---------- */
+function payView(p) {
+  const F = [['salary', '給与（課税分）'], ['fee', '報酬（業務委託）'], ['commute', '通勤手当など'], ['taxS', '所得税（給与）'], ['taxF', '所得税（報酬）'], ['net', '差引支給額']];
+  return {
+    title: () => p + 'の明細',
+    action: '保存',
+    ready: () => F.some(([k]) => $('p-' + k) && $('p-' + k).value !== ''),
+    body: () => {
+      const mo = curMo(), r = S.pays.find(x => x.place === p && x.ym && x.ym[0] === mo.y && x.ym[1] === mo.m) || {};
+      return '<h3 class="sh place">' + placeTile(p) + mo.m + '月の支給</h3><div class="list plain">' + F.map(([k, l]) => '<label class="cell field"><span class="lbl">' + l + '</span><input type="number" inputmode="numeric" id="p-' + k + '" value="' + (r[k] || '') + '" placeholder="0"><span class="unit">円</span></label>').join('') + '</div><p class="foot">入れると、この金額で計算します</p>';
+    },
+    bind: () => F.forEach(([k]) => $('p-' + k).oninput = refreshButtons),
+    run: () => {
+      const mo = curMo(), v = k => $('p-' + k).value === '' ? '' : Number($('p-' + k).value), keep = JSON.parse(JSON.stringify(edit));
+      return guard(async () => {
+        const a = upto(await get("'給与明細'!A5:B300"));
+        const i = a.findIndex(r => { const q = ym(r[0]); return q && q[0] === mo.y && q[1] === mo.m && r[1] === p; });
+        const row = FIRST + (i < 0 ? a.length : i);
+        await putVals("'給与明細'!A" + row + ':H' + row, [[mo.y + '/' + pad2(mo.m) + '/01', p, v('salary'), v('fee'), v('commute'), v('taxS'), v('taxF'), v('net')]]);
+        await load(); edit = keep; pop();
+        toast(p + 'の明細を保存しました');
+      });
+    }
+  };
+}
+
+/* ---------- これからの予定 ---------- */
+function planView() {
+  let P = null;
+  const vals = () => { const r = P.map(x => x.h.slice()); $('s-body').querySelectorAll('.plan input').forEach(el => r[el.dataset.i][el.dataset.k] = Math.max(0, Number(el.value) || 0)); return r; };
+  const changed = () => !!P && [...$('s-body').querySelectorAll('.plan input')].some(el => Number(el.value) !== P[el.dataset.i].h[el.dataset.k]);
+  const view = {
+    title: () => 'これからの予定',
+    action: '保存',
+    ready: () => changed(),
+    body: () => '<p class="foot" style="padding-top:4px">勤務がまだない月は、この時間で見込みを出します</p><div class="chips" id="quick"></div><h3 class="sh">予定時間（時間）</h3><div class="list"><table class="plan"><thead><tr><th>勤務月</th><th>担任助手</th><th>助手</th><th>総研</th><th>模試</th></tr></thead><tbody id="plan"><tr><td colspan="5">読み込み中…</td></tr></tbody></table></div>',
+    bind: async () => {
+      try { P = (await get("'予定'!A5:G17")).map(r => ({ label: r[0] || '', h: [num(r[1]), num(r[2]), num(r[3]), num(r[4])] })); } catch (e) { toast(errText(e)); return; }
+      if (topV() !== view) return;
+      $('plan').innerHTML = P.map((p, i) => { const m = ym(p.label); return '<tr><td>' + (m && (i === 0 || m[1] === 1) ? '<small>' + m[0] + '年</small>' : '') + (m ? m[1] + '月' : esc(p.label)) + '</td>' + p.h.map((v, k) => '<td><input type="number" inputmode="decimal" min="0" data-i="' + i + '" data-k="' + k + '" value="' + v + '" aria-label="' + (m ? m[1] + '月' : '') + 'の予定時間"></td>').join('') + '</tr>'; }).join('');
+      $('plan').querySelectorAll('input').forEach(el => el.oninput = () => { el.classList.toggle('chg', Number(el.value) !== P[el.dataset.i].h[el.dataset.k]); refreshButtons(); });
+      const Q = [['8月（院試）を0時間に', r => { r[8] = [0, 0, 0, 0]; }], ['7・8月を半分に', r => { [7, 8].forEach(i => r[i] = r[i].map(v => Math.round(v / 2))); }]];
+      $('quick').innerHTML = Q.map(q => '<button type="button" class="chip">' + q[0] + '</button>').join('');
+      [...$('quick').children].forEach((b, i) => b.onclick = () => { const r = vals(); Q[i][1](r); $('plan').querySelectorAll('input').forEach(el => { el.value = r[el.dataset.i][el.dataset.k]; el.oninput(); }); });
+    },
+    run: () => guard(async () => { await putVals("'予定'!B5:E17", vals()); closeSheet(); toast('予定を保存しました'); await load(); })
+  };
+  return view;
+}
+
+/* ================= 起動 ================= */
+function needLogin(text) {
+  $('login').hidden = false;
+  if (!CFG.clientId || /ここに/.test(CFG.clientId)) { $('login-msg').textContent = 'config.js にクライアントIDがまだ入っていません。設置の手順どおりに入れてください。'; $('login-btn').hidden = true; return; }
+  if (text) $('login-msg').textContent = text;
+  $('login-btn').onclick = () => signIn(false);
+}
+(async () => {
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+  if (window.BAITO_MOCK) { await load(); return; }
+  takeRedirect();
+  if (!token()) {
+    if (LS.get('signed') && !authError) return signIn(true);          // 前にログインしていれば、黙ってログインし直す
+    return needLogin(authError && authError !== 'access_denied' ? 'もう一度ログインしてください。' : '');
+  }
+  const c = LS.get('cache');                                         // まず前回の内容を出してから、最新を読み込む
+  if (c && c.raw) { try { S = build(c.raw); updated = new Date(c.at); render(); } catch (e) { S = null; } }
+  await load();
+  const pend = LS.get('pending');                                    // ログインし直す前に入れていた内容を戻す
+  if (pend && pend.m && S) { LS.del('pending'); openMonth(pend.m, pend.edit); toast('入れていた内容を戻しました。保存を押してください'); }
+})();
+addEventListener('online', () => S && load());
