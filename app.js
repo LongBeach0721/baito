@@ -241,7 +241,7 @@ function logView() {
 
 /* ---------- 計画（これからの勤務月だけ） ---------- */
 const PJ = [['進学プラザ', '担任助手'], ['進学プラザ', '助手'], ['ナガセ', '東進総研'], ['ナガセ', '模試運営']]; // 予定シートの列の順
-const ORDER = [2, 3, 0, 1];                                                                                // 表示は時給表と同じ順（ナガセ→進学プラザ）
+const ORDER = [2, 3, 0];   // 表示は時給表と同じ順（ナガセ→進学プラザ）。助手の列は使わないので出さない                                                                                // 表示は時給表と同じ順（ナガセ→進学プラザ）
 let P = null, P0 = null;
 const planDirty = () => !!P && JSON.stringify(P) !== JSON.stringify(P0);
 function planRows() { const now = new Date(), cm = now.getFullYear() * 12 + now.getMonth() + 1 + (now.getDate() >= 26 ? 1 : 0); return Object.keys(S.plan).map(k => ({ k, y: +k.slice(0, 4), m: +k.slice(5) })).filter(r => r.y * 12 + r.m >= cm); }
