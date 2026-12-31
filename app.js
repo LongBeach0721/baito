@@ -186,7 +186,7 @@ function yearView() {
   h += '<h2 class="sh">支給月</h2><div class="list">' + S.months.map(mo => { const st = monthState(mo);
     return cell({ tap: 'month:' + mo.m, icon: calIcon(mo.y, mo.m), label: mo.m + '月', sub: '<small class="' + ST[st][2] + '">' + ic(ST[st][0]) + ST[st][1] + '</small>', val: yen(mo.total), vcls: st === 'plan' ? 'num' : 'strong num' }); }).join('') + '</div>';
   h += '<h2 class="sh">税金</h2><div class="list">' + cell({ tap: 'tax', icon: tile('receipt', C.red), label: '所得税・確定申告・住民税・国保' }) + '</div>';
-  h += '<div class="list" style="margin-top:24px">' + cell({ tap: 'sheet', icon: tile('table', C.green), label: 'スプレッドシートを開く', nochev: true, val: '' }) + (window.BAITO_MOCK ? '' : '<button type="button" class="cell danger" data-tap="logout">ログアウト</button>') + '</div>';
+  h += '<div class="list" style="margin-top:24px">' + cell({ tap: 'sheet', icon: tile('table', C.green), label: 'スプレッドシートを開く', nochev: true, val: '' }) + '</div>' + (window.BAITO_MOCK ? '' : '<div class="list" style="margin-top:24px"><button type="button" class="cell danger" data-tap="logout">ログアウト</button></div>');
   h += '<p class="foot">' + (updated ? updated.getHours() + ':' + pad2(updated.getMinutes()) + ' 更新' : '') + '</p>';
   return { title: y + '年', right: refreshBtn, html: h };
 }
@@ -339,18 +339,18 @@ function monthView() {
         const per = periodForPay(p, mo.y, mo.m), rec = recorded(p, per), c = curH(p), q = esc(p);
         const jobs = S.opts[p].slice(); Object.keys(rec).forEach(j => jobs.indexOf(j) < 0 && jobs.push(j));
         const pay = S.pays.find(x => x.place === p && x.ym && x.ym[0] === mo.y && x.ym[1] === mo.m);
-        h += '<h3 class="sh place">' + placeTile(p) + q + '<span>' + md(per.start) + '〜' + md(per.end) + '</span></h3><div class="list">';
+        h += '<h3 class="sh place">' + placeTile(p) + q + '<small class="per">' + md(per.start) + '〜' + md(per.end) + '</small>' + (p === 'ナガセ' ? '<button type="button" class="hbtn" data-go="paste" data-p="' + q + '">表から入れる</button>' : '') + '</h3><div class="list">';
         jobs.forEach((j, i) => {
           const v = c[j] || 0, J = esc(j);
           h += '<div class="cell job">' + jobTile(j) + '<span class="lbl">' + J + '<small>' + (rateOf(p, j) ? yen(rateOf(p, j)) + '/時' : '時給なし') + '</small></span>' +
             '<label class="hrs"><input type="number" inputmode="decimal" step="0.25" min="0" data-p="' + q + '" data-j="' + J + '" value="' + (v || '') + '" placeholder="0" aria-label="' + J + 'の時間"><span>時間</span></label>' +
             '<span class="stepper"><button type="button" data-p="' + q + '" data-j="' + J + '" data-d="-1" aria-label="' + J + 'を1時間減らす">−</button><i></i><button type="button" data-p="' + q + '" data-j="' + J + '" data-d="1" aria-label="' + J + 'を1時間増やす">＋</button></span></div>';
         });
-        h += '<button type="button" class="cell add" data-go="add" data-p="' + q + '"><span class="plus">' + ic('plus') + '</span><span class="lbl">業務を追加</span></button>';
-        if (p === 'ナガセ') h += '<button type="button" class="cell" data-go="paste" data-p="' + q + '">' + tile('clipboard', C.gray) + '<span class="lbl">勤怠の表を貼り付けて入れる</span><span class="chev"></span></button>';
-        h += '<button type="button" class="cell" data-go="pay" data-p="' + q + '">' + tile('doc', pay ? C.green : C.gray) + '<span class="lbl">給与明細</span><span class="val ' + (pay ? 'ok' : '') + '">' + (pay ? '入力済み' : '未入力') + '</span><span class="chev"></span></button>';
+
         h += '</div><p class="foot" id="f-' + q + '">' + footText(p) + '</p>';
       });
+      h += '<h3 class="sh">給与明細</h3><div class="list">' + PLACES().map(p => { const pay = S.pays.find(x => x.place === p && x.ym && x.ym[0] === mo.y && x.ym[1] === mo.m);
+        return '<button type="button" class="cell" data-go="pay" data-p="' + esc(p) + '">' + placeTile(p) + '<span class="lbl">' + esc(p) + '</span><span class="val ' + (pay ? 'ok' : '') + '">' + (pay ? '入力済み' : '未入力') + '</span><span class="chev"></span></button>'; }).join('') + '</div>';
       return h;
     },
     bind: () => {

@@ -203,3 +203,6 @@ button.cell:active,a.cell:active{background:var(--fill)}
 .icon-btn.txt{width:auto;padding:0 8px;font-size:17px;font-weight:600}
 .icon-btn.txt:disabled{color:var(--label3)}
 .sum .tile{flex:none}
+
+.sh.place .per{font-size:13px;font-weight:400;color:var(--label2);margin-left:6px}
+.sh.place .hbtn{margin-left:auto;color:var(--tint);font-size:15px;font-weight:400;min-height:32px}
