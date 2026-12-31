@@ -108,7 +108,7 @@ button.cell:active,a.cell:active{background:var(--fill)}
 .meter .track i{height:6px}
 
 /* 下のタブ */
-.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(4,1fr);height:calc(49px + var(--bot));padding-bottom:var(--bot);background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);box-shadow:0 -.5px 0 var(--sep)}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(3,1fr);height:calc(49px + var(--bot));padding-bottom:var(--bot);background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);box-shadow:0 -.5px 0 var(--sep)}
 .tabbar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--gray);font-size:10px;font-weight:500;text-align:center}
 .tabbar button .i{width:26px;height:26px;stroke-width:1.8}
 .tabbar button[aria-current=page]{color:var(--tint)}
@@ -188,3 +188,18 @@ button.cell:active,a.cell:active{background:var(--fill)}
 @keyframes bz{0%{background-position:-40% 0}100%{background-position:140% 0}}
 .toast{position:fixed;left:50%;bottom:calc(49px + var(--bot) + 16px);transform:translateX(-50%) translateY(8px);background:rgba(30,30,32,.94);color:#fff;padding:11px 18px;border-radius:14px;font-size:15px;z-index:96;max-width:calc(100vw - 32px);opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%)}
+
+/* 今年：見込み年収の内訳（支給済み／支給前／予定） */
+.hero.col{flex-direction:column;align-items:stretch;gap:0}
+.stack{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--fill);gap:2px;margin:4px 0 10px}
+.stack i{display:block;height:100%}
+.hero .legend{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--label2)}
+.hero .legend span{display:flex;align-items:center;gap:6px}
+.hero .legend i{width:9px;height:9px;border-radius:2px;flex:none}
+.hero .legend b{margin-left:auto;color:var(--label);font-weight:600}
+.hero .n small{font-size:15px;margin-left:6px}
+/* 計画：上に固定 */
+.sticky{position:sticky;top:calc(44px + var(--top));z-index:5;box-shadow:0 4px 12px rgba(0,0,0,.06)}
+.icon-btn.txt{width:auto;padding:0 8px;font-size:17px;font-weight:600}
+.icon-btn.txt:disabled{color:var(--label3)}
+.sum .tile{flex:none}
