@@ -58,10 +58,10 @@ function errText(e) {
 }
 
 /* ================= 読み込み ================= */
-const RANGES = ["'税金と負担'!A5:B34", "'税金と負担'!A39:G43", "'月別集計'!A5:G16", "'勤務記録'!A5:G1000", "'給与明細'!A5:I300", "'設定'!A6:E21", "'設定'!A24:C25"];
+const RANGES = ["'税金と負担'!A5:B34", "'税金と負担'!A39:G43", "'月別集計'!A5:G16", "'勤務記録'!A5:G1000", "'給与明細'!A5:I300", "'設定'!A6:E21", "'設定'!A24:C25", "'予定'!A5:E17"];
 let S = null, msg = '', busyN = 0, updated = null;
 function build(raw) {
-  const [tax, lines, mon, work, pay, cfg, cls] = raw;
+  const [tax, lines, mon, work, pay, cfg, cls, pl] = raw;
   const T = r => (tax[r - 5] || [])[1];
   const opts = {}, rates = {}, hist = {}, best = {}, now = Date.now();
   upto(cfg).forEach(([p, j, w, d], i) => {
@@ -80,6 +80,7 @@ function build(raw) {
     works: upto(work).map(r => ({ date: key(r[0]), place: r[1], job: r[2], hours: num(r[3]) })),
     pays: upto(pay).map(r => ({ ym: ym(r[0]), place: r[1], salary: num(r[2]), fee: num(r[3]), commute: num(r[4]), taxS: num(r[5]), taxF: num(r[6]), net: num(r[7]) })),
     cfgCount: upto(cfg).length, opts, rates, hist,
+    plan: Object.fromEntries((pl || []).filter(r => ym(r[0])).map(r => { const q = ym(r[0]); return [q[0] + '-' + pad2(q[1]), [1, 2, 3, 4].map(i => num(r[i]))]; })),
     close: Object.fromEntries(cls.filter(r => r[0]).map(r => [r[0], { c: num(r[1]), k: num(r[2]) || 1 }]))
   };
 }
@@ -117,7 +118,9 @@ const amountOf = (mo, p) => p === 'ナガセ' ? mo.naga : mo.shin;
 const kindOf = (mo, p) => p === 'ナガセ' ? mo.nagaK : mo.shinK;
 function stateOf(k) { if (!/予定|記録/.test(k)) return 'done'; if (/記録|確定/.test(k)) return 'rec'; return 'plan'; }
 function monthState(mo) { const a = PLACES().map(p => stateOf(kindOf(mo, p))); return a.every(s => s === 'done') ? 'done' : a.some(s => s !== 'plan') ? 'rec' : 'plan'; }
-const STATE = { done: ['check', '確定', 'ok'], rec: ['pencil', '入力済み', 'warn'], plan: ['clock', '見込み', ''] };
+const STATE = { done: ['check', '実績（明細）', 'ok'], rec: ['pencil', '実績', 'warn'], plan: ['clock', '予定', ''] };
+// 予定シートの列（担任助手・助手・総研・模試）と業務の対応
+function planOf(p, j, per) { const i = /担任/.test(j) ? 0 : /助手/.test(j) ? 1 : /総研/.test(j) ? 2 : /模試/.test(j) ? 3 : -1; const r = S.plan && S.plan[per.end.slice(0, 7)]; return i < 0 || !r ? null : r[i]; }
 const stateLine = st => '<small class="' + STATE[st][2] + '">' + ic(STATE[st][0]) + STATE[st][1] + '</small>';
 const calIcon = (y, m) => '<span class="cal" aria-hidden="true"><b>' + y + '</b><span>' + m + '</span></span>';
 
@@ -169,9 +172,9 @@ function homeView() {
   const cp = S.income ? Math.min(100, S.confirmed / S.income * 100) : 0;
   const over = S.lines.filter(l => l.remain < 0).length;
   let h = head('バイト代', y ? y + '年' : '');
-  const done = S.months.filter(x => monthState(x) === 'done').length, pc = done / 12 * 100;
-  h += '<section class="hero" aria-label="年間の見込み"><span class="ring" role="img" aria-label="12か月中' + done + 'か月が明細で確定"><svg viewBox="0 0 42 42"><circle cx="21" cy="21" r="15.915" class="rb"/>' + (done ? '<circle cx="21" cy="21" r="15.915" class="rf" stroke-dasharray="' + pc.toFixed(1) + ' ' + (100 - pc).toFixed(1) + '"/>' : '') + '</svg><b><span class="num">' + done + '<small>/12</small></span><em>か月確定</em></b></span>' +
-    '<span class="hi"><span class="k">年間見込み</span><span class="n num">' + yen(S.income) + '</span><span class="s">確定 <b class="num">' + yen(S.confirmed) + '</b></span></span></section>';
+  const done = S.months.filter(x => monthState(x) !== 'plan').length, pc = done / 12 * 100, act = S.months.filter(x => monthState(x) !== 'plan').reduce((s, x) => s + x.total, 0);
+  h += '<section class="hero" aria-label="年間の見込み"><span class="ring" role="img" aria-label="12か月中' + done + 'か月が実績"><svg viewBox="0 0 42 42"><circle cx="21" cy="21" r="15.915" class="rb"/>' + (done ? '<circle cx="21" cy="21" r="15.915" class="rf" stroke-dasharray="' + pc.toFixed(1) + ' ' + (100 - pc).toFixed(1) + '"/>' : '') + '</svg><b><span class="num">' + done + '<small>/12</small></span><em>か月実績</em></b></span>' +
+    '<span class="hi"><span class="k">年間（実績＋予定）</span><span class="n num">' + yen(S.income) + '</span><span class="s">実績 <b class="num">' + yen(act) + '</b>・予定 <b class="num">' + yen(S.income - act) + '</b></span></span></section>';
   h += '<div class="minis">' + [['手取り', S.net], ['所得税', S.tax], ['住民税', S.juumin]].map(([k, v]) => '<div class="mini"><b class="num">' + man(v) + '</b><span>' + k + '</span></div>').join('') + '</div>';
   h += '<h2 class="sh">' + m + '月の支給</h2><div class="list">' + PLACES().map(p => {
     const per = periodForPay(p, mo.y, mo.m), st = stateOf(kindOf(mo, p));
@@ -189,7 +192,8 @@ function monthsView() {
   const cur = defaultMonth(), y = (S.months[0] || {}).y, sum = S.months.reduce((a, mo) => a + mo.total, 0);
   let h = head('月ごと', y + '年の支給');
   h += '<div class="list">' + S.months.map(mo => cell({ tap: 'month:' + mo.m, cls: mo.m === cur ? 'cur' : '', icon: calIcon(mo.y, mo.m), label: mo.m + '月', sub: stateLine(monthState(mo)), val: yen(mo.total), vcls: 'strong num' })).join('') + '</div>';
-  h += '<p class="foot">合計 ' + yen(sum) + '</p>';
+  const act = S.months.filter(x => monthState(x) !== 'plan').reduce((s, x) => s + x.total, 0);
+  h += '<p class="foot">実績 ' + yen(act) + '・予定 ' + yen(sum - act) + '</p>';
   return { title: '月ごと', right: refreshBtn, html: h };
 }
 
@@ -289,10 +293,12 @@ function monthView() {
         h += '<h3 class="sh place">' + placeTile(p) + q + '<span>' + md(per.start) + '〜' + md(per.end) + '</span></h3><div class="list">';
         jobs.forEach((j, i) => {
           const v = c[j] || 0, J = esc(j);
-          h += '<div class="cell job">' + jobTile(j) + '<span class="lbl">' + J + '<small>' + (rateOf(p, j) ? yen(rateOf(p, j)) + '/時' : '時給なし') + '</small></span>' +
+          h += '<div class="cell job">' + jobTile(j) + '<span class="lbl">' + J + '<small>' + (planOf(p, j, per) != null ? '予定 ' + planOf(p, j, per) + '時間' : '予定なし') + '</small></span>' +
             '<label class="hrs"><input type="number" inputmode="decimal" step="0.25" min="0" data-p="' + q + '" data-j="' + J + '" value="' + (v || '') + '" placeholder="0" aria-label="' + J + 'の時間"><span>時間</span></label>' +
             '<span class="stepper"><button type="button" data-p="' + q + '" data-j="' + J + '" data-d="-1" aria-label="' + J + 'を1時間減らす">−</button><i></i><button type="button" data-p="' + q + '" data-j="' + J + '" data-d="1" aria-label="' + J + 'を1時間増やす">＋</button></span></div>';
         });
+        const pl = {}; jobs.forEach(j => { const v = planOf(p, j, per); if (v) pl[j] = v; });
+        if (Object.keys(pl).length) h += '<button type="button" class="cell add" data-fill="' + q + '" data-plan=\'' + esc(JSON.stringify(pl)) + '\'>' + tile('clock', C.orange) + '<span class="lbl">予定どおりに入れる</span></button>';
         h += '<button type="button" class="cell add" data-go="add" data-p="' + q + '"><span class="plus">' + ic('plus') + '</span><span class="lbl">業務を追加</span></button>';
         if (p === 'ナガセ') h += '<button type="button" class="cell" data-go="paste" data-p="' + q + '">' + tile('clipboard', C.gray) + '<span class="lbl">勤怠の表を貼り付けて入れる</span><span class="chev"></span></button>';
         h += '<button type="button" class="cell" data-go="pay" data-p="' + q + '">' + tile('doc', pay ? C.green : C.gray) + '<span class="lbl">給与明細</span><span class="val ' + (pay ? 'ok' : '') + '">' + (pay ? '入力済み' : '未入力') + '</span><span class="chev"></span></button>';
@@ -304,6 +310,7 @@ function monthView() {
       const b = $('s-body');
       b.querySelectorAll('.stepper button').forEach(x => x.onclick = () => { const { p, j, d } = x.dataset; setH(p, j, (curH(p)[j] || 0) + Number(d)); x.closest('.cell').querySelector('input').value = curH(p)[j] || ''; afterEdit(p); });
       b.querySelectorAll('.hrs input').forEach(i => i.oninput = () => { setH(i.dataset.p, i.dataset.j, Number(i.value) || 0); afterEdit(i.dataset.p); });
+      b.querySelectorAll('[data-fill]').forEach(x => x.onclick = () => { const p = x.dataset.fill, pl = JSON.parse(x.dataset.plan); edit[p] = Object.assign({}, curH(p), pl); x.closest('.list').querySelectorAll('.hrs input').forEach(i => { i.value = curH(p)[i.dataset.j] || ''; }); afterEdit(p); });
       b.querySelectorAll('[data-go]').forEach(x => x.onclick = () => push({ add: addView, paste: pasteView, pay: payView }[x.dataset.go](x.dataset.p)));
     },
     run: saveMonth
