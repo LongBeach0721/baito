@@ -358,3 +358,17 @@ input[type=number]{-moz-appearance:textfield}
 .phead .pl .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ff453a;margin-right:4px;vertical-align:1px}
 .wg.static{cursor:default}.wg.static:active{transform:none}
 @media (max-width:500px){.sky .cloud{display:none}}
+
+/* 見込み：今月を一番上に */
+.wg.focus{gap:8px}
+.wg.focus .stk.wide{display:flex;height:12px;border-radius:6px;overflow:hidden}.wg.focus .stk.wide i{display:block;height:100%}
+.wg .fj{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--label2)}.wg .fj span{display:flex;align-items:center;gap:5px}.wg .fj i{width:9px;height:9px;border-radius:3px}.wg .fj b{color:var(--label);font-weight:700}
+.wg.todo{background:rgba(255,149,0,.12)}
+.mb.cur small{color:var(--tint);font-weight:800}.mb.cur i{outline:2px solid var(--tint);outline-offset:2px}
+.mb.todo i{background:#ff3b30!important}
+.mb.plan i{background:transparent;border:1.5px dashed var(--label3)}
+
+.lg2 .lgc{background:transparent!important;outline:2px solid var(--tint);outline-offset:-1px}
+.unsaved .save{background:var(--tint);color:#fff;border-radius:14px;padding:0 14px;min-height:32px}
+.wg .big .bad{color:#ff3b30;font-size:30px}
+.wg.static .ws{white-space:normal}
