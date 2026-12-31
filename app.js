@@ -207,9 +207,9 @@ function yearView() {
   h += '<h2 class="sh">支給月</h2><div class="list">' + S.months.map(monthRow).join('') + '</div>';
   const fixed = hasAnyPay();
   h += '<h2 class="sh">税金</h2><div class="list">' +
-    cell({ tap: 'tax', icon: tile(fixed ? (S.refund >= 0 ? 'back' : 'receipt') : 'clock', fixed ? (S.refund >= 0 ? C.green : C.red) : C.gray), label: '確定申告', sub: fixed ? '' : '<small>今は仮の額。明細を入れると確定</small>', val: (S.refund >= 0 ? '戻る ' : '払う ') + yen(Math.abs(S.refund)), vcls: 'num' }) +
+    cell({ tap: 'tax', icon: tile(fixed ? (S.refund >= 0 ? 'back' : 'receipt') : 'clock', fixed ? (S.refund >= 0 ? C.green : C.red) : C.gray), label: '確定申告', sub: fixed ? '' : '<small>明細を入れると確定</small>', val: (S.refund >= 0 ? '戻る ' : '払う ') + yen(Math.abs(S.refund)), vcls: 'num' }) +
     cell({ tap: 'tax', icon: tile('hall', C.brown), label: '住民税（' + (y + 1) + '年度）', val: yen(S.juumin), vcls: 'num' }) +
-    cell({ tap: 'tax', icon: tile('cross', C.pink), label: '国民健康保険（' + (y + 1) + '年度）', val: yen(S.kokuho), vcls: 'num' }) + '</div>';
+    cell({ tap: 'tax', icon: tile('cross', C.pink), label: '国保（' + (y + 1) + '年度）', val: yen(S.kokuho), vcls: 'num' }) + '</div>';
   h += '<div class="list" style="margin-top:32px">' + cell({ tap: 'sheet', icon: tile('table', C.green), label: 'スプレッドシートを開く', nochev: true, val: '' }) + '</div>';
   if (!window.BAITO_MOCK) h += '<div class="list" style="margin-top:16px"><button type="button" class="cell danger" data-tap="logout">ログアウト</button></div>';
   return { title: '今年', right: refreshBtn, html: h };
