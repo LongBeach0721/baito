@@ -357,3 +357,4 @@ input[type=number]{-moz-appearance:textfield}
 .pm.plan .pmb small{color:var(--label)}
 .phead .pl .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ff453a;margin-right:4px;vertical-align:1px}
 .wg.static{cursor:default}.wg.static:active{transform:none}
+@media (max-width:500px){.sky .cloud{display:none}}

@@ -230,14 +230,14 @@ function yearView() {
     '<path class="hill" d="M180 128C270 84 350 92 430 104S580 92 640 78V128Z"/><path class="hill b" d="M300 128C380 108 450 116 520 112S610 104 640 100V128Z"/>' +
     '<g class="coin"><ellipse cx="572" cy="112" rx="28" ry="7.5"/><ellipse cx="572" cy="101" rx="28" ry="7.5"/><ellipse cx="572" cy="90" rx="28" ry="7.5"/>' +
     '<circle class="face" cx="572" cy="56" r="21"/><path d="M563 45l9 11 9-11M572 56v13M564 60h16M564 65h16"/></g></svg>' +
-    '<div class="sky-t"><p class="k">' + y + '年 入力した分の給料</p><h1 class="num">' + yen(act) + '</h1><p>明細で確定 ' + yen(done) + '・勤務から計算 ' + yen(rec) + '</p></div></div>';
+    '<div class="sky-t"><p class="k">' + y + '年 入力した分の給料</p><h1 class="num">' + yen(act) + '</h1><p>確定 ' + yen(done) + '・勤務から ' + yen(rec) + '</p></div></div>';
   const wt = (cls, tap, icon, color, title, sub, big, more) => (tap ? '<button type="button" class="wg ' + cls + '" data-tap="' + tap + '">' : '<div class="wg ' + cls + '">') + '<span class="wt">' + tile(icon, color) +
     '<span class="ww"><b>' + title + '</b><span class="ws">' + sub + '</span></span></span>' + (big ? '<span class="big num">' + big + '</span>' : '') + (more || '') + (tap ? '</button>' : '</div>');
   const next = S.months.find(mo => monthState(mo) === 'rec');
   const ws = S.works.filter(w => w.hours > 0), lastYm = ws.length ? ws.map(w => w.date.slice(0, 7)).sort().pop() : '';
   const hours = ws.filter(w => w.date.startsWith(lastYm)).reduce((s, w) => s + w.hours, 0);
   h += '<div class="wgrid">';
-  h += next ? wt('', 'month:' + next.m, 'wallet', C.green, 'つぎの給料', next.m + '月支給・入力した分', man(actAmount(next)) + '<small>万円</small>')
+  h += next ? wt('', 'month:' + next.m, 'wallet', C.green, 'つぎの給料', next.m + '月支給', man(actAmount(next)) + '<small>万円</small>')
     : wt('', 'go:plan', 'wallet', C.green, 'つぎの給料', '勤務を入れると出ます', '');
   h += wt('static', '', 'clock', C.orange, '働いた時間', lastYm ? Number(lastYm.slice(5)) + '月' : 'まだありません', lastYm ? (Math.round(hours * 10) / 10) + '<small>時間</small>' : '');
   // 月ごと：実績の月だけ色と金額。予定の月は点線の枠で金額なし
