@@ -173,6 +173,7 @@ const TAP = {
   pmonth: k => openSheet(planMonthView(k)),
   allmonths: () => openSheet(allMonthsView()),
   pay: k => { const [m, p] = k.split('|'); selM = Number(m); edit = {}; openSheet(payView(p)); },
+  go: t => { tab = t; LS.set('tab', t); window.scrollTo(0, 0); render(); },
   sheet: () => window.open(SHEET_URL, '_blank'),
   logout: () => signOut()
 };
@@ -199,23 +200,51 @@ const monthRow = mo => { const st = monthState(mo);
 
 /* ---------- 今年 ---------- */
 function yearView() {
-  const y = (S.months[0] || {}).y, parts = ['done', 'rec', 'plan'].map(k => [k, sumBy(k)]), over = S.lines.filter(l => l.remain < 0).length;
-  let h = head('今年', y + '年（支給月で数えます）');
-  h += '<section class="hero col" aria-label="見込み年収"><span class="k">見込み年収</span><span class="n num">' + yen(S.income) + '</span>' +
-    '<span class="stack" aria-hidden="true">' + parts.map(([k, v]) => v ? '<i style="flex:' + v + ';background:' + ST[k][3] + '"></i>' : '').join('') + '</span>' +
-    '<span class="legend">' + parts.map(([k, v]) => '<span><i style="background:' + ST[k][3] + '"></i>' + ST[k][1] + ' <b class="num">' + yen(v) + '</b></span>').join('') + '</span></section>';
-  h += '<h2 class="sh">ライン<span class="' + (over ? 'bad' : 'ok') + '">' + (over ? over + '本超過' : 'すべて内側') + '</span></h2><div class="list">' +
-    sortedLines().map(l => cell({ tap: 'line:' + l.i, icon: lineTile(l.name), label: esc(lineShort(l.name)), sub: '<small>' + lineBase(l) + ' ' + manYen(l.amount) + 'まで</small>',
-      val: (l.remain < 0 ? ic('warn', 'i mark bad') : '') + (l.remain < 0 ? manYen(-l.remain).replace('円', '') + '超過' : 'あと' + manYen(l.remain).replace('円', '')), vcls: 'num' })).join('') + '</div>';
-  h += '<h2 class="sh">支給月</h2><div class="list">' + S.months.map(monthRow).join('') + '</div>';
-  const fixed = hasAnyPay();
-  h += '<h2 class="sh">税金</h2><div class="list">' +
-    cell({ tap: 'tax', icon: tile(fixed ? (S.refund >= 0 ? 'back' : 'receipt') : 'clock', fixed ? (S.refund >= 0 ? C.green : C.red) : C.gray), label: '確定申告', sub: fixed ? '' : '<small>明細を入れると確定</small>', val: (S.refund >= 0 ? '戻る ' : '払う ') + yen(Math.abs(S.refund)), vcls: 'num' }) +
-    cell({ tap: 'tax', icon: tile('hall', C.brown), label: '住民税（' + (y + 1) + '年度）', val: yen(S.juumin), vcls: 'num' }) +
-    cell({ tap: 'tax', icon: tile('cross', C.pink), label: '国保（' + (y + 1) + '年度）', val: yen(S.kokuho), vcls: 'num' }) + '</div>';
-  h += '<div class="list" style="margin-top:32px">' + cell({ tap: 'sheet', icon: tile('table', C.green), label: 'スプレッドシートを開く', nochev: true, val: '' }) + '</div>';
+  // 校舎ステーションの型：空の帯 → タイル。上は実績。予定は「見込み」「月ごと」の中で灰色・点線にする
+  const y = (S.months[0] || {}).y, done = sumBy('done'), rec = sumBy('rec'), act = done + rec, hr = new Date().getHours();
+  const sky = hr < 10 ? 'asa' : hr < 16 ? '' : hr < 19 ? 'yu' : 'yoru';
+  const man = v => (Math.round(v / 1000) / 10).toLocaleString('ja-JP');
+  let h = '<p class="brand"><span class="appic">' + ic('yen') + '</span>バイト代</p>' + (msg ? '<div class="msg">' + ic('warn') + '<span>' + esc(msg) + '</span></div>' : '');
+  h += '<div class="sky" data-t="' + sky + '"><svg viewBox="0 0 640 128" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">' +
+    '<g class="star"><circle cx="300" cy="22" r="1.6"/><circle cx="372" cy="18" r="1.8"/><circle cx="590" cy="60" r="1.4"/><circle cx="610" cy="20" r="1.8"/></g>' +
+    '<circle class="halo" cx="616" cy="30" r="24"/><circle class="sun" cx="616" cy="30" r="13"/>' +
+    '<path class="cloud" d="M470 36a9 9 0 0 1 2-18 14 14 0 0 1 26-3 11 11 0 0 1 15 10 6 6 0 0 1-1 11z"/>' +
+    '<path class="hill" d="M180 128C270 84 350 92 430 104S580 92 640 78V128Z"/><path class="hill b" d="M300 128C380 108 450 116 520 112S610 104 640 100V128Z"/>' +
+    '<g class="coin"><ellipse cx="572" cy="112" rx="28" ry="7.5"/><ellipse cx="572" cy="101" rx="28" ry="7.5"/><ellipse cx="572" cy="90" rx="28" ry="7.5"/>' +
+    '<circle class="face" cx="572" cy="56" r="21"/><path d="M563 45l9 11 9-11M572 56v13M564 60h16M564 65h16"/></g></svg>' +
+    '<div class="sky-t"><p class="k">' + y + '年の実績</p><h1 class="num">' + yen(act) + '</h1><p>支給済み ' + yen(done) + '・支給前 ' + yen(rec) + '</p></div></div>';
+  const wt = (cls, tap, icon, color, title, sub, big, more) => '<button type="button" class="wg ' + cls + '" data-tap="' + tap + '"><span class="wt">' + tile(icon, color) +
+    '<span class="ww"><b>' + title + '</b><span class="ws">' + sub + '</span></span></span>' + (big ? '<span class="big num">' + big + '</span>' : '') + (more || '') + '</button>';
+  const next = S.months.find(mo => monthState(mo) === 'rec');
+  const ws = S.works.filter(w => w.hours > 0), lastYm = ws.length ? ws.map(w => w.date.slice(0, 7)).sort().pop() : '';
+  const hours = ws.filter(w => w.date.startsWith(lastYm)).reduce((s, w) => s + w.hours, 0);
+  h += '<div class="wgrid">';
+  h += next ? wt('', 'month:' + next.m, 'wallet', C.green, 'つぎの給料', next.m + '月支給分', man(actAmount(next)) + '<small>万円</small>')
+    : wt('', 'go:log', 'wallet', C.green, 'つぎの給料', '勤務を入れると出ます', '');
+  h += wt('', 'go:log', 'clock', C.orange, '働いた時間', lastYm ? Number(lastYm.slice(5)) + '月' : 'まだありません', lastYm ? (Math.round(hours * 10) / 10) + '<small>時間</small>' : '');
+  // 月ごと：実績の月だけ色と金額。予定の月は点線の枠で金額なし
+  const mx = Math.max(1, ...S.months.map(mo => Math.max(mo.total, actAmount(mo))));
+  h += wt('wide', 'allmonths', 'chart', C.blue, '月ごと', '支給月で数えます', '', '<span class="mbs">' + S.months.map(mo => {
+    const st = monthState(mo), v = st === 'plan' ? mo.total : actAmount(mo);
+    return '<span class="mb ' + st + '"><em>' + (st === 'plan' ? '' : man(v)) + '</em><i style="height:' + Math.max(4, Math.round(v / mx * 100)) + '%"></i><small>' + mo.m + '</small></span>';
+  }).join('') + '</span>');
+  // ラインまでの道：1本の道に、実績（塗り）・見込み（点線）・各ライン（旗）を年収のものさしで並べる
+  const ls = sortedLines(), eq = l => { const m = l.amount - l.remain; return m > 0 ? l.amount * S.income / m : l.amount; };
+  const top = Math.max(S.income, ...ls.map(eq)) * 1.06, pc = v => Math.min(100, v / top * 100).toFixed(1);
+  const flags = ls.slice().sort((p, q) => eq(p) - eq(q)).map((l, k) => '<i class="flag ' + (l.remain < 0 ? 'over' : '') + (k % 2 ? ' lo' : '') + '" style="left:' + pc(eq(l)) + '%"><b>' + Math.round(eq(l) / 10000) + '</b></i>').join('');
+  const road = '<span class="road"><span class="rail"><i class="real" style="width:' + pc(act) + '%"></i></span>' + flags +
+    '<i class="est" style="left:' + pc(S.income) + '%"><b>見込み</b></i></span>';
+  const rows = ls.map(l => '<span class="lt"><b>' + esc(lineShort(l.name)) + '<small>' + lineBase(l) + ' ' + manYen(l.amount) + '</small></b><em class="' + (l.remain < 0 ? 'bad' : 'ok') + '">' +
+    (l.remain < 0 ? manYen(-l.remain).replace('円', '') + '超過' : 'あと' + manYen(l.remain).replace('円', '')) + '</em></span>').join('');
+  h += wt('wide lines', ls.length ? 'line:' + ls[0].i : 'tax', 'target', C.purple, 'ラインまでの道', '見込み ' + manYen(S.income) + '（予定を含む）', '',
+    road + '<span class="lg"><i class="r"></i>実績<i class="e"></i>見込み<i class="f"></i>ライン（万円）</span><span class="lns">' + rows + '</span>');
+  h += wt('sm', 'tax', 'receipt', C.pink, '確定申告', hasAnyPay() ? '明細から計算' : '仮の額', '', '<span class="n num">' + (S.refund >= 0 ? '戻る ' : '払う ') + man(Math.abs(S.refund)) + '<small>万円</small></span>');
+  const left = S.months.filter(mo => monthState(mo) === 'plan').length;
+  h += wt('sm', 'go:plan', 'calendar', C.indigo, '計画', '予定の月', '', '<span class="n num">' + left + '<small>か月</small></span>');
+  h += '</div>';
+  h += '<div class="list" style="margin-top:28px">' + cell({ tap: 'sheet', icon: tile('table', C.green), label: 'スプレッドシートを開く', nochev: true, val: '' }) + '</div>';
   if (!window.BAITO_MOCK) h += '<div class="list" style="margin-top:16px"><button type="button" class="cell danger" data-tap="logout">ログアウト</button></div>';
-  return { title: '今年', right: refreshBtn, html: h };
+  return { title: 'バイト代', right: refreshBtn, html: h };
 }
 function lineView(l) {
   const over = l.remain < 0, jobs = []; PLACES().forEach(p => S.opts[p].forEach(j => rateOf(p, j) && jobs.push([p, j, rateOf(p, j)])));
