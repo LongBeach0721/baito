@@ -338,15 +338,16 @@ const shownJobs = k => JOBS().filter(q => q in P[k]).concat(Object.keys(P[k]).fi
 const hrsRow = (q, val, attrs, sub) => { const p = jobPlace(q), j = jobName(q);
   return '<div class="cell job">' + jobTile(j) + '<span class="lbl">' + esc(j) + (sub ? '<small>' + sub + '</small>' : '') + '</span><label class="hrs"><input type="number" inputmode="decimal" min="0" ' + attrs + ' value="' + (val || '') + '" placeholder="0" aria-label="' + j + 'の時間"><span>時間</span></label>' +
     '<span class="stepper"><button type="button" ' + attrs + ' data-d="-5" aria-label="5時間減らす">−</button><i></i><button type="button" ' + attrs + ' data-d="5" aria-label="5時間増やす">＋</button></span></div>'; };
-function planBar() { const b = $('planbar'); if (b) b.hidden = !planDirty(); if ($('plan-head')) $('plan-head').innerHTML = planHead(); }
 /* 計画：これから働く月を並べ、月を押すとその月の時間を変える（月ごとに予定が違うので、月が単位） */
 function planTab() {
   if (!P) { P = JSON.parse(JSON.stringify(S.plan)); P0 = JSON.parse(JSON.stringify(S.plan)); }
   const rs = planRows(), mx = Math.max(1, ...rs.map(r => hoursOf(r.k))), used = JOBS().filter(q => rs.some(r => P[r.k][q] > 0));
   let h = head('見込み', '');
-  h += '<section class="phead sticky" id="plan-head">' + planHead() + '</section>';
+  h += '<section class="phead" id="plan-head">' + planHead() + '</section>';
   h += '<div class="wgrid">';
-  h += prBox('clock', C.orange, '働いた時間', '明細が来るまでの見込みに使う', dueRows().W, 'まだありません');
+  const W = dueRows().W, todo = W.filter(x => !x.ok);
+  h += todo.length ? prBox('clock', C.orange, '働いた時間', '明細が来るまでの見込みに使う', todo, '')
+    : '<button type="button" class="wg wide sm" data-tap="allmonths"><span class="wt">' + tile('clock', C.orange) + '<span class="ww"><b>働いた時間</b><span class="ws">' + (W.length ? 'すべて入力済み・押すと直せます' : '締め日が過ぎると出ます') + '</span></span>' + (W.length ? '<span class="cnt ok">' + ic('check') + '</span>' : '') + '<span class="chev"></span></span></button>';
   h += '<section class="wg wide box"><span class="wt">' + tile('calendar', C.indigo) + '<span class="ww"><b>これから働く月</b><span class="ws">働く月ごと。給料はその翌月に出ます</span></span></span>' +
     '<span class="lg2">' + used.map(q => '<span><i style="background:' + JC(jobName(q)) + '"></i>' + esc(jobName(q)) + '</span>').join('') + '</span><span class="prs"><span class="pmh"><span>働く月</span><span>時間・支給</span><span>見込み</span></span>' +
     rs.map(r => { const off = isOff(r), sum = hoursOf(r.k);
@@ -357,34 +358,39 @@ function planTab() {
   h += '<button type="button" class="wg wide sm" data-tap="allmonths"><span class="wt">' + tile('calendar', C.gray) + '<span class="ww"><b>すべての月</b><span class="ws">前の月の勤務時間を直す</span></span><span class="chev"></span></span></button>';
   h += '<button type="button" class="wg wide sm" data-tap="rates"><span class="wt">' + tile('tag', C.orange) + '<span class="ww"><b>時給表</b><span class="ws">' + jobs + '業務・時給の追加と変更</span></span><span class="chev"></span></span></button>';
   h += '</div>';
-  h += '<div class="savebar" id="planbar" hidden><button type="button" class="btn-ghost" id="plan-undo">元に戻す</button><button type="button" class="btn-primary" id="plan-save">予定を保存</button></div>';
   return {
     title: '見込み', html: h,
-    bind: () => { $('plan-save').onclick = () => savePlan(); $('plan-undo').onclick = () => { P = JSON.parse(JSON.stringify(P0)); render(); }; planBar(); }
+    bind: () => { }
   };
 }
 function planMonthView(k) {
-  const m = Number(k.slice(5)), r = { k };
-  const body = () => { const shown = shownJobs(k), rest = JOBS().filter(q => shown.indexOf(q) < 0);
+  const m = Number(k.slice(5)), r = { k }, snap = JSON.parse(JSON.stringify(P));
+  const later = () => planRows().filter(x => x.k > k);
+  const body = () => { const shown = shownJobs(k), rest = JOBS().filter(q => shown.indexOf(q) < 0), lt = later();
     return '<section class="phead" id="pm-head">' + planHead() + '</section>' +
     '<h3 class="sh">' + m + '月に働く時間（' + (m % 12 + 1) + '月支給）<button type="button" class="hbtn" id="pm-off">' + (isOff(r) ? '働く' : 'この月は休む') + '</button></h3>' +
     '<div class="list">' + (shown.map(q => hrsRow(q, P[k][q], 'data-q="' + esc(q) + '"', esc(jobPlace(q)))).join('') || '<div class="cell dim"><span class="lbl">休み</span></div>') + '</div>' +
+    (lt.length ? '<div class="list" style="margin-top:12px"><button type="button" class="cell" id="pm-all"><span class="lbl tint">この時間を' + lt[0].m + '月〜' + lt[lt.length - 1].m + '月にも入れる</span></button></div>' : '') +
     (rest.length ? '<h3 class="sh">業務を足す</h3><div class="list">' + rest.map(q => '<button type="button" class="cell" data-add="' + esc(q) + '">' + jobTile(jobName(q)) + '<span class="lbl">' + esc(jobName(q)) + '<small>' + esc(jobPlace(q)) + '</small></span><span class="val tint">' + ic('plus') + '</span></button>').join('') + '</div>' : '') +
-    (shown.length ? '<h3 class="sh">この月の時給</h3><div class="list">' + shown.map(q => '<button type="button" class="cell" data-rate="' + esc(q) + '">' + jobTile(jobName(q)) + '<span class="lbl">' + esc(jobName(q)) + '</span><span class="val num">' + yen(rateAt(jobPlace(q), jobName(q), k + '-15')) + '</span><span class="chev"></span></button>').join('') + '</div>' : '') +
-    '<p class="foot">閉じたあと「予定を保存」で保存します</p>'; };
+    (shown.length ? '<h3 class="sh">この月の時給</h3><div class="list">' + shown.map(q => '<button type="button" class="cell" data-rate="' + esc(q) + '">' + jobTile(jobName(q)) + '<span class="lbl">' + esc(jobName(q)) + '</span><span class="val num">' + yen(rateAt(jobPlace(q), jobName(q), k + '-15')) + '</span><span class="chev"></span></button>').join('') + '</div>' : ''); };
+  const changed = () => JSON.stringify(clean(P)) !== JSON.stringify(clean(snap));
   const view = {
     title: () => m + '月に働く予定',
+    action: '保存',
+    ready: changed, dirty: changed,
+    revert: () => { P = JSON.parse(JSON.stringify(snap)); },
     body,
     bind: () => {
-      const b = $('s-body'), upd = () => { $('pm-head').innerHTML = planHead(); $('pm-off').textContent = isOff(r) ? '働く' : 'この月は休む'; };
-      const redraw = () => { b.innerHTML = body(); view.bind(); };
+      const b = $('s-body'), upd = () => { $('pm-head').innerHTML = planHead(); $('pm-off').textContent = isOff(r) ? '働く' : 'この月は休む'; refreshButtons(); };
+      const redraw = () => { b.innerHTML = body(); view.bind(); refreshButtons(); };
       b.querySelectorAll('.stepper button').forEach(x => x.onclick = () => { const q = x.dataset.q; P[k][q] = Math.max(0, (P[k][q] || 0) + Number(x.dataset.d)); x.closest('.cell').querySelector('input').value = P[k][q] || ''; upd(); });
       b.querySelectorAll('.hrs input').forEach(el => el.oninput = () => { P[k][el.dataset.q] = Math.max(0, Number(el.value) || 0); upd(); });
       b.querySelectorAll('[data-add]').forEach(x => x.onclick = () => { P[k][x.dataset.add] = 0; redraw(); const i = b.querySelector('input[data-q="' + x.dataset.add + '"]'); i && i.focus(); });
       b.querySelectorAll('[data-rate]').forEach(x => x.onclick = () => { const q = x.dataset.rate; push(rateView(jobPlace(q), jobName(q), k + '-01')); });
+      const all = $('pm-all'); if (all) all.onclick = () => { const lt = later(); lt.forEach(x => { P[x.k] = Object.assign({}, P[k]); }); upd(); toast(lt[0].m + '月〜' + lt[lt.length - 1].m + '月にも同じ時間を入れました'); };
       $('pm-off').onclick = () => { if (isOff(r)) { const prev = OFF[k] || P0[k] || {}; Object.keys(prev).forEach(q => P[k][q] = prev[q]); } else { OFF[k] = Object.assign({}, P[k]); Object.keys(P[k]).forEach(q => P[k][q] = 0); } redraw(); };
     },
-    onclose: () => render()
+    run: () => Promise.resolve(savePlan()).then(() => { if (!planDirty()) closeSheet(); })
   };
   return view;
 }
@@ -427,7 +433,7 @@ function drawSheet() {
   refreshButtons();
 }
 $('s-left').onclick = () => { if (stack.length > 1) return pop(); if (dirty()) return askDiscard(); closeSheet(); };
-function askDiscard() { actionSheet([{ label: '変更を破棄', danger: true, run: () => closeSheet() }]); $('confirm').querySelector('.cf-group').insertAdjacentHTML('afterbegin', '<p class="cf-msg">保存していない変更があります</p>'); $('confirm').querySelector('.cancel').textContent = '編集を続ける'; }
+function askDiscard() { actionSheet([{ label: '変更を破棄', danger: true, run: () => { const v = topV(); v && v.revert && v.revert(); closeSheet(); } }]); $('confirm').querySelector('.cf-group').insertAdjacentHTML('afterbegin', '<p class="cf-msg">保存していない変更があります</p>'); $('confirm').querySelector('.cancel').textContent = '編集を続ける'; }
 $('scrim').onclick = () => { if (dirty()) return askDiscard(); const v = topV(), f = v && v.onclose; closeSheet(); f && setTimeout(f, 0); };
 $('s-right').onclick = () => { const v = topV(); if (!v) return; if (!v.action) { const f = v.onclose; closeSheet(); f && setTimeout(f, 0); return; } if (v.run && !$('s-right').disabled) v.run(); };
 function refreshButtons() { const v = topV(); if (!v || !S) return; if (!v.action) { $('s-right').disabled = false; return; } $('s-right').disabled = busyN > 0 || (v.ready ? !v.ready() : false); }
@@ -448,7 +454,7 @@ function changedPlaces() {
   const mo = curMo();
   return Object.keys(edit).filter(p => { const rec = recorded(p, periodForPay(p, mo.y, mo.m)), e = edit[p]; return [...new Set(Object.keys(rec).concat(Object.keys(e)))].some(j => (rec[j] || 0) !== (e[j] || 0)); });
 }
-const dirty = () => !!S && stack.length > 0 && changedPlaces().length > 0;
+const dirty = () => { const v = topV(); if (v && v.dirty) return v.dirty(); return !!S && stack.length > 0 && changedPlaces().length > 0; };
 function openMonth(m, keep) { selM = m; edit = keep || {}; openSheet(monthView()); }
 function monthView() {
   return {
