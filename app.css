@@ -206,3 +206,9 @@ button.cell:active,a.cell:active{background:var(--fill)}
 
 .sh.place .per{font-size:13px;font-weight:400;color:var(--label2);margin-left:6px}
 .sh.place .hbtn{margin-left:auto;color:var(--tint);font-size:15px;font-weight:400;min-height:32px}
+
+.cell.dim .lbl{color:var(--label2)}
+.i.mark{width:16px;height:16px;margin-left:6px;vertical-align:-2px;stroke-width:2.4}
+.cell .val .st{display:inline-flex;align-items:center;gap:2px;margin-left:10px;color:var(--label3);font-size:15px}
+.cell .val .st.on{color:var(--label2)}
+.cell .val .st .i{width:15px;height:15px;stroke-width:2.6;color:var(--green)}

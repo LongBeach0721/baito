@@ -29,6 +29,7 @@ const ICON = {
   logout: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9 16l-4-4 4-4M5 12h11"/>',
   tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.3" fill="currentColor"/>',
   warn: '<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.3v.2"/>',
+  more: '<circle cx="12" cy="12" r="9.5"/><circle cx="7.5" cy="12" r="1.1" fill="currentColor"/><circle cx="12" cy="12" r="1.1" fill="currentColor"/><circle cx="16.5" cy="12" r="1.1" fill="currentColor"/>',
   wifi: '<path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.3a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.3" r=".8" fill="currentColor"/><path d="M3 3l18 18"/>'
 };
 function ic(name, cls) {
@@ -47,7 +48,7 @@ function jobTile(j) {
   return tile('briefcase', pal[h % pal.length]);
 }
 function lineShort(n) {
-  const m = [[/所得税/, '所得税がかかる'], [/親|特定親族/, '親の扶養控除'], [/JASSO/, 'JASSO（大学院）'], [/勤労学生/, '勤労学生控除']].find(x => x[0].test(n));
+  const m = [[/所得税/, '所得税'], [/親|特定親族/, '親の扶養控除'], [/JASSO/, 'JASSO（大学院）'], [/勤労学生/, '勤労学生控除']].find(x => x[0].test(n));
   return m ? m[1] : n;
 }
 function lineTile(n) {
