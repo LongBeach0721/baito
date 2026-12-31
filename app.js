@@ -15,13 +15,14 @@ const r2 = v => Math.round(v * 100) / 100;
 const LS = { get: k => { try { return JSON.parse(localStorage.getItem('baito.' + k)); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem('baito.' + k, JSON.stringify(v)); } catch (e) { } }, del: k => { try { localStorage.removeItem('baito.' + k); } catch (e) { } } };
 
 /* ================= Googleログイン（画面を移動して戻ってくる方式） ================= */
-const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+const SCOPE = 'https://www.googleapis.com/auth/spreadsheets email';   // email：黙ってログインし直すとき、どのアカウントかを Google に伝えるため
 const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
 function token() { const t = LS.get('token'); return t && t.exp > Date.now() + 60000 ? t.v : null; }
 function signIn(silent) {
   const st = Math.random().toString(36).slice(2); LS.set('state', st);
   const p = new URLSearchParams({ client_id: CFG.clientId, redirect_uri: redirectUri(), response_type: 'token', scope: SCOPE, include_granted_scopes: 'true', state: st });
   if (silent) p.set('prompt', 'none');
+  if (LS.get('hint')) p.set('login_hint', LS.get('hint'));          // アカウントが複数あっても選ぶ画面を出さない
   location.replace('https://accounts.google.com/o/oauth2/v2/auth?' + p);
 }
 let authError = '';
@@ -31,10 +32,16 @@ function takeRedirect() {
   history.replaceState(null, '', location.pathname);
   if (h.get('state') !== LS.get('state')) return;
   LS.del('state');
-  if (h.get('access_token')) { LS.set('token', { v: h.get('access_token'), exp: Date.now() + Number(h.get('expires_in') || 3600) * 1000 }); LS.set('signed', 1); }
+  if (h.get('access_token')) {
+    LS.set('token', { v: h.get('access_token'), exp: Date.now() + Number(h.get('expires_in') || 3600) * 1000 }); LS.set('signed', 1);
+    fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(h.get('access_token'))).then(r => r.json()).then(j => j.email && LS.set('hint', j.email)).catch(() => { });
+  }
   else authError = h.get('error') || 'error';
 }
-function signOut() { const t = token(); if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST' }).catch(() => { }); ['token', 'signed', 'cache'].forEach(LS.del); location.reload(); }
+function signOut() { const t = token(); if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST' }).catch(() => { }); ['token', 'signed', 'cache', 'hint'].forEach(LS.del); location.reload(); }
+// ログインは約1時間で切れる。切れる前・切れたときは、前にログインしていれば押さずに入り直す（入れかけの内容は残す）
+const renewSoon = () => { const t = LS.get('token'); return !t || t.exp < Date.now() + 10 * 60000; };
+function relogin() { if (!LS.get('signed') || window.BAITO_MOCK) return needLogin(); if (planDirty()) LS.set('pendingPlan', P); signIn(true); }
 
 /* ================= スプレッドシートとのやりとり（Sheets API） ================= */
 async function api(path, opt) {
@@ -98,7 +105,7 @@ async function load() {
     S = build(raw); updated = new Date(); msg = '';
     LS.set('cache', { raw, at: updated.getTime() });
   } catch (e) {
-    if (e && e.code === 'auth') { busy(false); return needLogin(); }
+    if (e && e.code === 'auth') { busy(false); return relogin(); }
     msg = errText(e);
   } finally { busy(false); }
   render();
@@ -425,7 +432,7 @@ async function guard(fn) { // 保存の共通処理：ログインが切れて�
   busy(true);
   try { await fn(); }
   catch (e) {
-    if (e && e.code === 'auth') { LS.set('pending', { m: selM, edit }); return signIn(false); }
+    if (e && e.code === 'auth') { if ($('sheet') && !$('sheet').hidden) LS.set('pending', { m: selM, edit }); return relogin(); }
     toast(errText(e));
   } finally { busy(false); }
 }
@@ -642,5 +649,14 @@ function needLogin(text) {
   await load();
   const pend = LS.get('pending');                                    // ログインし直す前に入れていた内容を戻す
   if (pend && pend.m && S) { LS.del('pending'); openMonth(pend.m, pend.edit); toast('入れていた内容を戻しました。保存を押してください'); }
+  const pp = LS.get('pendingPlan');
+  if (pp && S) { LS.del('pendingPlan'); P0 = JSON.parse(JSON.stringify(S.plan)); P = pp; tab = 'plan'; LS.set('tab', tab); render(); toast('計画の変更を戻しました。予定を保存を押してください'); }
 })();
 addEventListener('online', () => S && load());
+// ホーム画面から開き直したとき（アプリは裏で開いたまま）：ログインが切れそうなら、入れかけが無いときだけ先に入り直す
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || window.BAITO_MOCK || !LS.get('signed')) return;
+  const editing = ($('sheet') && !$('sheet').hidden) || planDirty();
+  if (renewSoon() && !editing) return signIn(true);
+  if (S && !editing) load();
+});
