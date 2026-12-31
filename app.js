@@ -276,19 +276,26 @@ function allMonthsView() {
 
 /* ---------- 記録（実績だけ） ---------- */
 function logView() {
-  // 勤務時間と給与明細は別のもの。入れる場所も別のまとまりにする
-  const t = ymd(new Date()), now = new Date(), cm = now.getFullYear() * 12 + now.getMonth() + 1, wTodo = [], wDone = [], pTodo = [], pDone = [];
+  // 校舎ステーションの「早番のやること」の型：まとまりごとに1枚。残りの数を大きく、行は押すと入れる画面へ
+  const t = ymd(new Date()), now = new Date(), cm = now.getFullYear() * 12 + now.getMonth() + 1, W = [], Pp = [];
   S.months.forEach(mo => PLACES().forEach(p => {
     const per = periodForPay(p, mo.y, mo.m); if (per.end > t) return;
     const hasW = placeSt(mo, p) !== 'plan', hasP = S.pays.some(x => x.place === p && x.ym && x.ym[0] === mo.y && x.ym[1] === mo.m), payDue = mo.y * 12 + mo.m <= cm;
-    const sub = '<small>' + md(per.start) + '〜' + md(per.end) + 'の勤務</small>';
-    (hasW ? wDone : wTodo).push(cell({ tap: 'month:' + mo.m, icon: placeTile(p), label: esc(p), sub, val: hasW ? ic('check', 'i okmark') : '未入力', vcls: hasW ? '' : 'bad' }));
-    if (payDue || hasP) (hasP ? pDone : pTodo).push(cell({ tap: 'pay:' + mo.m + '|' + p, icon: placeTile(p), label: esc(p), sub: '<small>' + mo.m + '月に支給された分</small>', val: hasP ? ic('check', 'i okmark') : '未入力', vcls: hasP ? '' : 'bad' }));
+    W.push({ ok: hasW, tap: 'month:' + mo.m, p, sub: md(per.start) + '〜' + md(per.end) });
+    if (payDue || hasP) Pp.push({ ok: hasP, tap: 'pay:' + mo.m + '|' + p, p, sub: mo.m + '月支給' });
   }));
+  const rows = list => list.filter(x => !x.ok).concat(list.filter(x => x.ok).reverse()).map(x => '<button type="button" class="pr" data-tap="' + x.tap + '">' + placeTile(x.p) +
+    '<span class="pn"><b>' + esc(x.p) + '</b><small>' + x.sub + '</small></span>' + (x.ok ? '<span class="pill ok">' + ic('check') + '入力済み</span>' : '<span class="pill todo">入れる</span>') + '<span class="chev"></span></button>').join('');
+  const box = (icon, color, title, sub, list, empty) => { const left = list.filter(x => !x.ok).length;
+    return '<section class="wg wide box"><span class="wt">' + tile(icon, color) + '<span class="ww"><b>' + title + '</b><span class="ws">' + sub + '</span></span>' +
+      '<span class="cnt ' + (left ? 'todo' : 'ok') + '">' + (list.length ? (left ? '<b class="num">' + left + '</b>件' : ic('check')) : '') + '</span></span>' +
+      '<span class="prs">' + (rows(list) || '<span class="none">' + empty + '</span>') + '</span></section>'; };
   let h = head('記録', '');
-  h += '<h2 class="sh">勤務時間</h2><div class="list">' + (wTodo.concat(wDone.reverse()).join('') || cell({ label: 'まだありません' })) + '</div>';
-  h += '<h2 class="sh">給与明細</h2><div class="list">' + (pTodo.concat(pDone.reverse()).join('') || cell({ label: '給料日のあとに出ます', cls: 'dim' })) + '</div>';
-  h += '<div class="list" style="margin-top:24px">' + cell({ tap: 'allmonths', icon: tile('calendar', C.gray), label: 'すべての月から選ぶ' }) + '</div>';
+  h += '<div class="wgrid">';
+  h += box('clock', C.orange, '勤務時間', '締め日が過ぎた分を入れる', W, 'まだありません');
+  h += box('receipt', C.green, '給与明細', '給料日のあとに入れる', Pp, '給料日のあとに出ます');
+  h += '<button type="button" class="wg wide sm" data-tap="allmonths"><span class="wt">' + tile('calendar', C.gray) + '<span class="ww"><b>すべての月</b><span class="ws">前の月を直す</span></span><span class="chev"></span></span></button>';
+  h += '</div>';
   return { title: '記録', html: h };
 }
 
@@ -301,9 +308,11 @@ function planRows() { const now = new Date(), cm = now.getFullYear() * 12 + now.
 function planDelta() { let d = 0; Object.keys(P).forEach(k => P[k].forEach((v, i) => { const [p, j] = PJ[i]; d += (v - P0[k][i]) * rateAt(p, j, k + '-15'); })); return d; }
 function planHead() {
   const d = planDelta(), near = sortedLines().map(l => Object.assign({}, l, { remain: l.remain - d })).sort((a, b) => (a.remain < 0) - (b.remain < 0) || Math.abs(a.remain) - Math.abs(b.remain))[0];
-  return '<span class="k">見込み年収</span><span class="n num">' + yen(S.income + d) + (d ? '<small class="' + (d > 0 ? 'warn' : 'ok') + '">' + (d > 0 ? '+' : '−') + yen(Math.abs(d)).slice(1) + '</small>' : '') + '</span>' +
-    (near ? '<span class="s">' + esc(lineShort(near.name)) + ' <b class="' + lineCls(near) + '">' + lineState(near) + '</b></span>' : '');
+  return '<span class="k">見込み年収</span><span class="n num">' + yen(S.income + d) + (d ? '<small>' + (d > 0 ? '+' : '−') + yen(Math.abs(d)).slice(1) + '</small>' : '') + '</span>' +
+    (near ? '<span class="s">' + esc(lineShort(near.name)) + '　' + lineState(near) + '</span>' : '');
 }
+const man1 = v => (Math.round(v / 1000) / 10).toLocaleString('ja-JP');
+const JC = j => (jobTile(j).match(/background:([^"]+)/) || [])[1] || C.gray;
 const isOff = r => ORDER.every(i => !P[r.k][i]);
 const SHORT = ['担任', '助手', '総研', '模試'];
 const monthPay = k => ORDER.reduce((s, i) => s + (P[k][i] || 0) * rateAt(PJ[i][0], PJ[i][1], k + '-15'), 0);
@@ -314,12 +323,19 @@ function planBar() { const b = $('planbar'); if (b) b.hidden = !planDirty(); if 
 /* 計画：これから働く月を並べ、月を押すとその月の時間を変える（月ごとに予定が違うので、月が単位） */
 function planTab() {
   if (!P) { P = {}; Object.keys(S.plan).forEach(k => P[k] = S.plan[k].slice()); P0 = JSON.parse(JSON.stringify(P)); }
-  let h = head('計画', 'これから働く時間を決めて、年収がどうなるかを見る');
-  h += '<section class="hero col sticky" id="plan-head">' + planHead() + '</section>';
-  h += '<h2 class="sh">これから働く月</h2><div class="list">' + planRows().map(r => { const off = isOff(r);
-    return cell({ tap: 'pmonth:' + r.k, cls: off ? 'dim' : '', label: r.m + '月の勤務' + (r.m === 1 ? '<span class="yr">' + r.y + '年</span>' : ''),
-      sub: '<small>' + (off ? '休み' : ORDER.filter(i => P[r.k][i]).map(i => SHORT[i] + P[r.k][i]).join('・') + '時間') + '</small>', val: off ? '' : yen(monthPay(r.k)), vcls: 'num' }); }).join('') + '</div>';
-  h += '<h2 class="sh">時給</h2><div class="list">' + cell({ tap: 'rates', icon: tile('tag', C.gray), label: '時給表', sub: '<small>業務の追加・時給の変更</small>' }) + '</div>';
+  const rs = planRows(), mx = Math.max(1, ...rs.map(r => ORDER.reduce((s, i) => s + (P[r.k][i] || 0), 0)));
+  let h = head('計画', '');
+  h += '<section class="phead sticky" id="plan-head">' + planHead() + '</section>';
+  h += '<div class="wgrid">';
+  h += '<section class="wg wide box"><span class="wt">' + tile('calendar', C.indigo) + '<span class="ww"><b>これから働く月</b><span class="ws">押すと時間を変えられます</span></span></span>' +
+    '<span class="lg2">' + ORDER.map(i => '<span><i style="background:' + JC(PJ[i][1]) + '"></i>' + esc(PJ[i][1]) + '</span>').join('') + '</span><span class="prs">' +
+    rs.map(r => { const off = isOff(r), sum = ORDER.reduce((s, i) => s + (P[r.k][i] || 0), 0);
+      return '<button type="button" class="pr pm' + (off ? ' off' : '') + '" data-tap="pmonth:' + r.k + '"><span class="pmm"><b>' + r.m + '月</b>' + (r.m === 1 ? '<small>' + r.y + '</small>' : '') + '</span>' +
+        '<span class="pmb"><span class="stk" style="width:' + (sum / mx * 100).toFixed(1) + '%">' + ORDER.filter(i => P[r.k][i]).map(i => '<i style="flex:' + P[r.k][i] + ';background:' + JC(PJ[i][1]) + '"></i>').join('') + '</span>' +
+        '<small>' + (off ? '休み' : sum + '時間') + '</small></span><span class="pmv num">' + (off ? '' : man1(monthPay(r.k)) + '<small>万円</small>') + '</span><span class="chev"></span></button>'; }).join('') + '</span></section>';
+  const jobs = PLACES().reduce((s, p) => s + S.opts[p].filter(j => rateOf(p, j)).length, 0);
+  h += '<button type="button" class="wg wide sm" data-tap="rates"><span class="wt">' + tile('tag', C.orange) + '<span class="ww"><b>時給表</b><span class="ws">' + jobs + '業務・時給の追加と変更</span></span><span class="chev"></span></span></button>';
+  h += '</div>';
   h += '<div class="savebar" id="planbar" hidden><button type="button" class="btn-ghost" id="plan-undo">元に戻す</button><button type="button" class="btn-primary" id="plan-save">予定を保存</button></div>';
   return {
     title: '計画', html: h,
@@ -328,7 +344,7 @@ function planTab() {
 }
 function planMonthView(k) {
   const m = Number(k.slice(5)), r = { k };
-  const body = () => '<section class="hero col" id="pm-head">' + planHead() + '</section>' +
+  const body = () => '<section class="phead" id="pm-head">' + planHead() + '</section>' +
     '<h3 class="sh">' + m + '月の勤務<button type="button" class="hbtn" id="pm-off">' + (isOff(r) ? '働く' : 'この月は休む') + '</button></h3>' +
     '<div class="list">' + ORDER.map(i => hrsRow(i, P[k][i], 'data-i="' + i + '"', esc(PJ[i][0]))).join('') + '</div>' +
     '<h3 class="sh">この月の時給</h3><div class="list">' + ORDER.map(i => '<button type="button" class="cell" data-rate="' + i + '">' + jobTile(PJ[i][1]) + '<span class="lbl">' + esc(PJ[i][1]) + '</span><span class="val num">' + yen(rateAt(PJ[i][0], PJ[i][1], k + '-15')) + '</span><span class="chev"></span></button>').join('') + '</div>' +
